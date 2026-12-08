@@ -48,19 +48,25 @@
       "items": [
         {
           "file": "curious_iris_l.png",
+          "lash_file": "curious_lash_l.png",
           "cx": 101.5,
           "cy": 152.5,
           "rx": 11.5,
           "ry": 14.5,
+          "lash_cx": 103.3,
+          "lash_cy": 142.1,
           "max_dx": 3.7,
           "max_dy": 3.8
         },
         {
           "file": "curious_iris_r.png",
+          "lash_file": "curious_lash_r.png",
           "cx": 165.5,
           "cy": 166.0,
           "rx": 16.5,
           "ry": 16.0,
+          "lash_cx": 170.2,
+          "lash_cy": 155.4,
           "max_dx": 5.3,
           "max_dy": 4.2
         }
@@ -116,19 +122,25 @@
       "items": [
         {
           "file": "focus_iris_l.png",
+          "lash_file": "focus_lash_l.png",
           "cx": 102.5,
           "cy": 172.5,
           "rx": 11.2,
           "ry": 14.0,
+          "lash_cx": 107.8,
+          "lash_cy": 161.8,
           "max_dx": 3.6,
           "max_dy": 3.6
         },
         {
           "file": "focus_iris_r.png",
+          "lash_file": "focus_lash_r.png",
           "cx": 169.5,
           "cy": 174.5,
           "rx": 14.2,
           "ry": 14.2,
+          "lash_cx": 168.4,
+          "lash_cy": 162.7,
           "max_dx": 4.5,
           "max_dy": 3.7
         }
@@ -184,19 +196,25 @@
       "items": [
         {
           "file": "break_iris_l.png",
+          "lash_file": "break_lash_l.png",
           "cx": 95.0,
           "cy": 158.0,
           "rx": 10.0,
           "ry": 13.8,
+          "lash_cx": 98.3,
+          "lash_cy": 147.6,
           "max_dx": 3.4,
           "max_dy": 3.6
         },
         {
           "file": "break_iris_r.png",
+          "lash_file": "break_lash_r.png",
           "cx": 160.0,
           "cy": 163.0,
           "rx": 16.0,
           "ry": 15.8,
+          "lash_cx": 161.2,
+          "lash_cy": 151.9,
           "max_dx": 5.1,
           "max_dy": 4.1
         }
