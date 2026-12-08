@@ -1,0 +1,632 @@
+"""State machine, animation interpolation, particle system, and focus timer."""
+
+from __future__ import annotations
+
+import math
+import random
+import time
+from dataclasses import dataclass, field
+from enum import Enum, auto
+from typing import List, Tuple
+
+
+class CatState(Enum):
+    DOZE = auto()
+    EAR_TWITCH = auto()
+    STRETCH = auto()
+    CURIOUS = auto()
+    PURR = auto()
+    FOCUS = auto()
+    BREAK_REMIND = auto()
+
+
+@dataclass
+class Particle:
+    kind: str  # "zzz", "heart", "sparkle", "note"
+    x: float
+    y: float
+    vx: float
+    vy: float
+    age: float = 0.0
+    lifetime: float = 2.0
+    size: float = 1.0
+    color_variant: int = 0
+    wobble_phase: float = 0.0
+
+
+@dataclass
+class AnimPose:
+    """Smoothly interpolated animation parameters consumed by CatRenderer."""
+
+    # Global time & breathing
+    time: float = 0.0
+    breath: float = 0.0  # -1..1 gentle breathing wave
+
+    # Body & stretch
+    stretch: float = 0.0  # 0..1 arching / elongating
+    squash: float = 0.0  # >0 when petted (happy squish)
+    purr_vib: float = 0.0  # 0..1 gentle vibration intensity
+
+    # Head & gaze
+    head_tilt: float = 0.0  # degrees (-10..10)
+    head_nod: float = 0.0  # vertical offset px
+    look_x: float = 0.0  # -1..1 eye gaze X
+    look_y: float = 0.0  # -1..1 eye gaze Y
+
+    # Eyes: 0=closed doze, 1=open normal/curious, -1=blissful squint (^ ^)
+    eye_open: float = 0.0
+    happy_squint: float = 0.0  # 0..1 curved ^ ^ eyes
+    blink: float = 0.0  # 0..1 quick blink when eyes open
+
+    # Ears
+    left_ear_twitch: float = 0.0  # degrees
+    right_ear_twitch: float = 0.0  # degrees
+    ear_relax: float = 0.0  # 0..1 airplane-ear droop when purring
+
+    # Tail
+    tail_phase: float = 0.0
+    tail_amp: float = 0.35
+    tail_lift: float = 0.0  # 0..1 tail raises during stretch / break
+
+    # Blush & mouth
+    blush: float = 0.25  # 0..1
+    mouth_smile: float = 0.3  # 0..1
+
+    # Accessories
+    glasses_alpha: float = 0.0  # 0..1 fade-in for focus glasses
+    glasses_y_offset: float = -10.0  # slides onto nose smoothly
+
+    # Hover / speech bubble
+    bubble_text: str = ""
+    bubble_alpha: float = 0.0
+
+
+def _lerp(a: float, b: float, t: float) -> float:
+    return a + (b - a) * min(1.0, max(0.0, t))
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+class CatBrain:
+    """Drives cat states, random micro-behaviors, petting combos, and focus mode."""
+
+    def __init__(self, skin: str = "hakimi") -> None:
+        self.skin: str = skin
+        self.state: CatState = CatState.DOZE
+        self.pose: AnimPose = AnimPose()
+        self.particles: List[Particle] = []
+
+        self._t: float = 0.0
+        self._state_timer: float = 0.0
+
+        # Idle micro-action schedulers
+        self._next_twitch_in: float = random.uniform(6.0, 13.0)
+        self._next_stretch_in: float = random.uniform(35.0, 65.0)
+        self._next_zzz_in: float = random.uniform(1.8, 3.2)
+        self._next_blink_in: float = random.uniform(2.5, 5.5)
+        self._blink_progress: float = 0.0
+        self._twitch_side: int = 1  # -1 left, 1 right
+
+        # Mouse proximity tracking
+        self._mouse_near: bool = False
+        self._mouse_dx: float = 0.0
+        self._mouse_dy: float = 0.0
+        self._mouse_leave_timer: float = 0.0
+
+        # Petting combo tracking
+        self._pet_times: List[float] = []
+        self._purr_duration: float = 0.0
+        self._purr_heart_timer: float = 0.0
+        self._pet_squish_impulse: float = 0.0
+
+        # Focus companion timer
+        self.focus_active: bool = False
+        self.focus_total_sec: float = 25 * 60
+        self.focus_remaining_sec: float = 0.0
+        self._break_timer: float = 0.0
+        self._focus_finished_flag: bool = False
+
+        # Transient bubble message
+        self._bubble_timer: float = 0.0
+        self._bubble_max_time: float = 0.0
+
+        # Dragging state
+        self.is_dragging: bool = False
+
+    # ------------------------------------------------------------------
+    # Public Controls
+    # ------------------------------------------------------------------
+    def set_skin(self, skin: str) -> None:
+        self.skin = skin
+        if skin == "hakimi":
+            self.show_bubble("炫彩哈基米报道喵✦", 2.8)
+        else:
+            self.show_bubble("小黑猫来陪你打盹啦～", 2.8)
+        self._spawn_sparkles(5)
+
+    def start_focus(self, minutes: float = 25.0) -> None:
+        self.focus_active = True
+        self.focus_total_sec = max(10.0, minutes * 60.0)
+        self.focus_remaining_sec = self.focus_total_sec
+        self._focus_finished_flag = False
+        self.state = CatState.FOCUS
+        self._state_timer = 0.0
+        mins_str = f"{int(minutes)} 分钟" if minutes >= 1 else f"{int(minutes * 60)} 秒"
+        if self.skin == "hakimi":
+            self.show_bubble(f"戴上眼镜！{mins_str}极其专注陪写喵～", 3.5)
+        else:
+            self.show_bubble(f"戴好眼镜啦，陪你专注 {mins_str}～", 3.5)
+        self._spawn_sparkles(4)
+
+    def stop_focus(self, silent: bool = False) -> None:
+        was_active = self.focus_active or self.state == CatState.BREAK_REMIND
+        self.focus_active = False
+        self.focus_remaining_sec = 0.0
+        self._break_timer = 0.0
+        if self.state in (CatState.FOCUS, CatState.BREAK_REMIND):
+            self.state = CatState.DOZE
+            self._state_timer = 0.0
+        if was_active and not silent:
+            self.show_bubble("好呀，先收起小眼镜继续打盹～", 2.6)
+
+    def consume_focus_finished_event(self) -> bool:
+        """Returns True once when a focus timer finishes (used to trigger chime)."""
+        if self._focus_finished_flag:
+            self._focus_finished_flag = False
+            return True
+        return False
+
+    def format_focus_remaining(self) -> str:
+        rem = max(0, int(math.ceil(self.focus_remaining_sec)))
+        m, s = divmod(rem, 60)
+        return f"{m:02d}:{s:02d}"
+
+    def show_bubble(self, text: str, duration: float = 3.5) -> None:
+        self.pose.bubble_text = text
+        self._bubble_timer = duration
+        self._bubble_max_time = duration
+
+    def trigger_stretch(self) -> None:
+        if self.focus_active:
+            return
+        self.state = CatState.STRETCH
+        self._state_timer = 0.0
+
+    def on_mouse_relative(self, dx: float, dy: float, is_near: bool) -> None:
+        """Update cursor vector relative to cat's head center (normalized -1..1)."""
+        self._mouse_near = is_near
+        self._mouse_dx = _clamp(dx, -1.0, 1.0)
+        self._mouse_dy = _clamp(dy, -1.0, 1.0)
+
+    def on_pet_head(self, local_x: float, local_y: float) -> None:
+        """Called when user clicks the cat's head/body."""
+        now = time.monotonic()
+        self._pet_times = [t for t in self._pet_times if now - t < 1.6]
+        self._pet_times.append(now)
+        self._pet_squish_impulse = 1.0
+
+        # Dismiss break reminder politely on click
+        if self.state == CatState.BREAK_REMIND:
+            self.state = CatState.PURR
+            self._purr_duration = 2.4
+            self._state_timer = 0.0
+            self._spawn_heart(local_x, local_y)
+            self._spawn_heart(local_x + 12, local_y - 6)
+            self.show_bubble("记得喝口水活动下肩膀喵～", 3.2)
+            return
+
+        # During Focus mode: gentle quiet appreciation without interrupting timer
+        if self.focus_active:
+            self._spawn_heart(local_x, local_y)
+            if len(self._pet_times) >= 3:
+                self._spawn_heart(local_x - 10, local_y - 4)
+                msg = (
+                    "呜喵…正在极其认真陪写呢，摸完继续加油w"
+                    if self.skin == "hakimi"
+                    else "呼噜…摸一下充充电，继续加油哦～"
+                )
+                self.show_bubble(msg, 2.8)
+            return
+
+        # Normal mode: 1st click gives a sweet twitch + mini heart; 2+ clicks = full PURR!
+        self._spawn_heart(local_x, local_y)
+        if len(self._pet_times) >= 2:
+            self.state = CatState.PURR
+            self._purr_duration = min(4.8, 2.6 + 0.55 * len(self._pet_times))
+            self._state_timer = 0.0
+            self._spawn_heart(local_x + random.uniform(-14, 14), local_y - 8)
+            if len(self._pet_times) == 3:
+                msg = (
+                    "呼噜呼噜～极其极其舒服喵w"
+                    if self.skin == "hakimi"
+                    else "呼噜呼噜～好舒服～"
+                )
+                self.show_bubble(msg, 2.4)
+        else:
+            # Immediate gentle acknowledgement even on first tap
+            if self.state == CatState.DOZE:
+                self._twitch_side = random.choice([-1, 1])
+                self.state = CatState.EAR_TWITCH
+                self._state_timer = 0.0
+
+    # ------------------------------------------------------------------
+    # Simulation Step
+    # ------------------------------------------------------------------
+    def update(self, dt: float) -> None:
+        dt = min(dt, 0.1)
+        self._t += dt
+        self._state_timer += dt
+        self.pose.time = self._t
+
+        # Update focus countdown
+        if self.focus_active:
+            self.focus_remaining_sec -= dt
+            if self.focus_remaining_sec <= 0.0:
+                self.focus_active = False
+                self.focus_remaining_sec = 0.0
+                self.state = CatState.BREAK_REMIND
+                self._state_timer = 0.0
+                self._break_timer = 24.0
+                self._focus_finished_flag = True
+                msg = (
+                    "25 分钟到啦！起来伸个懒腰喝口水喵～"
+                    if self.skin == "hakimi"
+                    else "25 分钟到啦，伸个懒腰休息一下吧～"
+                )
+                self.show_bubble(msg, 12.0)
+                self._spawn_sparkles(7)
+
+        # State transitions
+        self._update_state_machine(dt)
+
+        # Compute target pose values for current state and interpolate smoothly
+        self._update_pose(dt)
+
+        # Update particles
+        self._update_particles(dt)
+
+        # Update speech bubble timer
+        if self._bubble_timer > 0.0:
+            self._bubble_timer = max(0.0, self._bubble_timer - dt)
+            fade_in = min(1.0, (self._bubble_max_time - self._bubble_timer) / 0.22)
+            fade_out = min(1.0, self._bubble_timer / 0.45)
+            self.pose.bubble_alpha = min(fade_in, fade_out)
+        else:
+            self.pose.bubble_alpha = _lerp(self.pose.bubble_alpha, 0.0, dt * 8.0)
+
+    def _update_state_machine(self, dt: float) -> None:
+        if self.is_dragging:
+            # While carried, stay curious / alert
+            return
+
+        if self.state == CatState.BREAK_REMIND:
+            self._break_timer -= dt
+            if random.random() < dt * 1.4:
+                self._spawn_sparkles(1)
+            if self._break_timer <= 0.0:
+                self.state = CatState.DOZE
+                self._state_timer = 0.0
+            return
+
+        if self.state == CatState.FOCUS:
+            # Occasional quiet ear twitch even while focusing
+            self._next_twitch_in -= dt
+            if self._next_twitch_in <= 0.0:
+                self._next_twitch_in = random.uniform(9.0, 18.0)
+                self._twitch_side = random.choice([-1, 1])
+                self.pose.left_ear_twitch = -14.0 if self._twitch_side < 0 else 0.0
+                self.pose.right_ear_twitch = 14.0 if self._twitch_side > 0 else 0.0
+            return
+
+        if self.state == CatState.PURR:
+            self._purr_heart_timer -= dt
+            if self._purr_heart_timer <= 0.0:
+                self._purr_heart_timer = random.uniform(0.38, 0.65)
+                self._spawn_heart(
+                    random.uniform(-22, 22),
+                    random.uniform(-26, -12),
+                )
+                if random.random() < 0.35:
+                    self._spawn_note(random.uniform(-20, 20), -20)
+            if self._state_timer >= self._purr_duration:
+                self.state = CatState.CURIOUS if self._mouse_near else CatState.DOZE
+                self._state_timer = 0.0
+            return
+
+        if self.state == CatState.STRETCH:
+            if self._state_timer >= 2.7:
+                self.state = CatState.DOZE
+                self._state_timer = 0.0
+                self._next_stretch_in = random.uniform(42.0, 82.0)
+            return
+
+        if self.state == CatState.EAR_TWITCH:
+            if self._mouse_near:
+                self.state = CatState.CURIOUS
+                self._state_timer = 0.0
+            elif self._state_timer >= 0.65:
+                self.state = CatState.DOZE
+                self._state_timer = 0.0
+            return
+
+        if self.state == CatState.CURIOUS:
+            if self._mouse_near:
+                self._mouse_leave_timer = 0.0
+            else:
+                self._mouse_leave_timer += dt
+                if self._mouse_leave_timer >= 1.55:
+                    self.state = CatState.DOZE
+                    self._state_timer = 0.0
+            return
+
+        # CatState.DOZE
+        if self._mouse_near:
+            self.state = CatState.CURIOUS
+            self._state_timer = 0.0
+            self._mouse_leave_timer = 0.0
+            return
+
+        # Floating Zzz particles
+        self._next_zzz_in -= dt
+        if self._next_zzz_in <= 0.0:
+            self._next_zzz_in = random.uniform(2.0, 3.4)
+            self._spawn_zzz()
+
+        # Random ear twitch
+        self._next_twitch_in -= dt
+        if self._next_twitch_in <= 0.0:
+            self._next_twitch_in = random.uniform(7.5, 16.0)
+            self._twitch_side = random.choice([-1, 1])
+            self.state = CatState.EAR_TWITCH
+            self._state_timer = 0.0
+            return
+
+        # Random stretch
+        self._next_stretch_in -= dt
+        if self._next_stretch_in <= 0.0:
+            self.state = CatState.STRETCH
+            self._state_timer = 0.0
+
+    def _update_pose(self, dt: float) -> None:
+        p = self.pose
+
+        # Decay pet squish impulse
+        self._pet_squish_impulse = max(0.0, self._pet_squish_impulse - dt * 3.4)
+
+        # Breathing cycle (slower when dozing/focusing)
+        breath_speed = 1.65 if self.state in (CatState.DOZE, CatState.FOCUS) else 2.2
+        p.breath = math.sin(self._t * breath_speed)
+
+        # Natural blinking when eyes are open
+        self._next_blink_in -= dt
+        if self._next_blink_in <= 0.0:
+            self._blink_progress = 1.0
+            self._next_blink_in = random.uniform(2.8, 6.2)
+        if self._blink_progress > 0.0:
+            self._blink_progress = max(0.0, self._blink_progress - dt * 6.5)
+            p.blink = math.sin(self._blink_progress * math.pi)
+        else:
+            p.blink = 0.0
+
+        # Target parameters per state
+        target_eye_open = 0.0
+        target_happy_squint = 0.0
+        target_stretch = 0.0
+        target_head_tilt = 0.0
+        target_head_nod = p.breath * 1.1
+        target_look_x = 0.0
+        target_look_y = 0.0
+        target_ear_relax = 0.0
+        target_tail_speed = 1.3
+        target_tail_amp = 0.30
+        target_tail_lift = 0.0
+        target_blush = 0.25
+        target_smile = 0.35
+        target_purr_vib = 0.0
+        target_glasses_alpha = 0.0
+        target_glasses_y = -12.0
+
+        if self.is_dragging:
+            target_eye_open = 1.0
+            target_head_tilt = math.sin(self._t * 6.0) * 5.0
+            target_tail_speed = 4.5
+            target_tail_amp = 0.75
+            target_blush = 0.45
+        elif self.state == CatState.DOZE:
+            target_eye_open = 0.0
+            target_tail_speed = 1.05
+            target_tail_amp = 0.24
+            target_ear_relax = 0.12
+            target_blush = 0.28
+        elif self.state == CatState.EAR_TWITCH:
+            target_eye_open = 0.15
+            target_tail_speed = 1.3
+            target_tail_amp = 0.28
+            # Crisp double-flick wave on one ear
+            flick = math.sin(self._state_timer * math.pi * 4.5) * math.exp(-self._state_timer * 3.8)
+            if self._twitch_side < 0:
+                p.left_ear_twitch = -18.0 * flick
+            else:
+                p.right_ear_twitch = 18.0 * flick
+        elif self.state == CatState.STRETCH:
+            # Smooth bell curve 0 -> 1 -> 0 over 2.7s
+            u = _clamp(self._state_timer / 2.7, 0.0, 1.0)
+            if u < 0.30:
+                target_stretch = math.sin((u / 0.30) * math.pi * 0.5)
+            elif u < 0.72:
+                target_stretch = 1.0 + 0.04 * math.sin(self._t * 14.0)
+            else:
+                target_stretch = math.cos(((u - 0.72) / 0.28) * math.pi * 0.5)
+            target_happy_squint = target_stretch * 0.9
+            target_tail_lift = target_stretch
+            target_tail_speed = 2.6
+            target_tail_amp = 0.55
+            target_head_nod = 2.8 * target_stretch
+            target_smile = 0.85
+            target_blush = 0.45
+        elif self.state == CatState.CURIOUS:
+            target_eye_open = 1.0
+            target_look_x = self._mouse_dx
+            target_look_y = self._mouse_dy
+            target_head_tilt = self._mouse_dx * 7.5
+            target_head_nod = -1.6 + self._mouse_dy * 1.5
+            target_tail_speed = 2.4
+            target_tail_amp = 0.52
+            target_blush = 0.38
+            target_smile = 0.55
+        elif self.state == CatState.PURR:
+            target_eye_open = 0.0
+            target_happy_squint = 1.0
+            target_ear_relax = 0.65
+            target_head_tilt = math.sin(self._t * 3.2) * 5.0
+            target_head_nod = 1.8
+            target_tail_speed = 3.2
+            target_tail_amp = 0.65
+            target_blush = 0.88
+            target_smile = 1.0
+            target_purr_vib = 1.0
+        elif self.state == CatState.FOCUS:
+            target_eye_open = 0.85
+            target_look_x = self._mouse_dx * 0.38 if self._mouse_near else 0.0
+            target_look_y = 0.18 + (self._mouse_dy * 0.22 if self._mouse_near else 0.0)
+            target_head_tilt = self._mouse_dx * 2.5 if self._mouse_near else 0.0
+            target_head_nod = 1.0 + p.breath * 0.6
+            target_tail_speed = 1.25
+            target_tail_amp = 0.22
+            target_blush = 0.30
+            target_smile = 0.45
+            target_glasses_alpha = 1.0
+            target_glasses_y = 0.0
+        elif self.state == CatState.BREAK_REMIND:
+            target_eye_open = 1.0
+            target_head_tilt = math.sin(self._t * 3.5) * 6.5
+            target_head_nod = -1.5 + math.sin(self._t * 5.0) * 1.2
+            target_tail_speed = 5.4
+            target_tail_amp = 0.95
+            target_tail_lift = 0.65
+            target_blush = 0.62
+            target_smile = 0.95
+            target_glasses_alpha = 0.35
+            target_glasses_y = -4.0
+
+        # Smooth interpolation
+        s_fast = dt * 10.0
+        s_med = dt * 6.5
+        s_slow = dt * 4.5
+
+        p.eye_open = _lerp(p.eye_open, target_eye_open, s_fast)
+        p.happy_squint = _lerp(p.happy_squint, target_happy_squint, s_fast)
+        p.stretch = _lerp(p.stretch, target_stretch, s_med)
+        p.squash = _lerp(p.squash, self._pet_squish_impulse * 0.14 + (0.04 if self.state == CatState.PURR else 0.0), s_fast)
+        p.purr_vib = _lerp(p.purr_vib, target_purr_vib, s_med)
+
+        p.head_tilt = _lerp(p.head_tilt, target_head_tilt, s_med)
+        p.head_nod = _lerp(p.head_nod, target_head_nod, s_med)
+        p.look_x = _lerp(p.look_x, target_look_x, s_fast)
+        p.look_y = _lerp(p.look_y, target_look_y, s_fast)
+
+        p.ear_relax = _lerp(p.ear_relax, target_ear_relax, s_med)
+        if self.state != CatState.EAR_TWITCH:
+            p.left_ear_twitch = _lerp(p.left_ear_twitch, 0.0, s_fast)
+            p.right_ear_twitch = _lerp(p.right_ear_twitch, 0.0, s_fast)
+
+        p.tail_phase += dt * target_tail_speed
+        p.tail_amp = _lerp(p.tail_amp, target_tail_amp, s_slow)
+        p.tail_lift = _lerp(p.tail_lift, target_tail_lift, s_med)
+
+        p.blush = _lerp(p.blush, target_blush, s_med)
+        p.mouth_smile = _lerp(p.mouth_smile, target_smile, s_med)
+        p.glasses_alpha = _lerp(p.glasses_alpha, target_glasses_alpha, s_med)
+        p.glasses_y_offset = _lerp(p.glasses_y_offset, target_glasses_y, s_med)
+
+    def _update_particles(self, dt: float) -> None:
+        alive: List[Particle] = []
+        for pt in self.particles:
+            pt.age += dt
+            if pt.age < pt.lifetime:
+                pt.x += pt.vx * dt
+                pt.y += pt.vy * dt
+                alive.append(pt)
+        self.particles = alive
+
+    # ------------------------------------------------------------------
+    # Particle Spawners (coordinates relative to cat head center)
+    # ------------------------------------------------------------------
+    def _spawn_zzz(self) -> None:
+        self.particles.append(
+            Particle(
+                kind="zzz",
+                x=random.uniform(16.0, 26.0),
+                y=random.uniform(-22.0, -14.0),
+                vx=random.uniform(4.0, 8.0),
+                vy=random.uniform(-16.0, -12.0),
+                lifetime=random.uniform(2.2, 2.9),
+                size=random.uniform(0.8, 1.15),
+                wobble_phase=random.uniform(0, math.tau),
+            )
+        )
+
+    def _spawn_heart(self, x: float, y: float) -> None:
+        self.particles.append(
+            Particle(
+                kind="heart",
+                x=x,
+                y=y,
+                vx=random.uniform(-9.0, 9.0),
+                vy=random.uniform(-26.0, -18.0),
+                lifetime=random.uniform(1.2, 1.75),
+                size=random.uniform(0.8, 1.25),
+                color_variant=random.randint(0, 2),
+                wobble_phase=random.uniform(0, math.tau),
+            )
+        )
+
+    def _spawn_note(self, x: float, y: float) -> None:
+        self.particles.append(
+            Particle(
+                kind="note",
+                x=x,
+                y=y,
+                vx=random.uniform(-6.0, 10.0),
+                vy=random.uniform(-22.0, -15.0),
+                lifetime=random.uniform(1.3, 1.8),
+                size=random.uniform(0.85, 1.1),
+                wobble_phase=random.uniform(0, math.tau),
+            )
+        )
+
+    def _spawn_sparkles(self, count: int) -> None:
+        for _ in range(count):
+            self.particles.append(
+                Particle(
+                    kind="sparkle",
+                    x=random.uniform(-34.0, 34.0),
+                    y=random.uniform(-34.0, 4.0),
+                    vx=random.uniform(-10.0, 10.0),
+                    vy=random.uniform(-18.0, -6.0),
+                    lifetime=random.uniform(0.9, 1.5),
+                    size=random.uniform(0.75, 1.25),
+                    color_variant=random.randint(0, 2),
+                    wobble_phase=random.uniform(0, math.tau),
+                )
+            )
+
+    def recommended_fps(self) -> int:
+        """Adaptive frame rate: ultra-lightweight while dozing, silky when interacting."""
+        if (
+            self.is_dragging
+            or self.particles
+            or self.pose.bubble_alpha > 0.02
+            or self.state
+            in (
+                CatState.CURIOUS,
+                CatState.PURR,
+                CatState.STRETCH,
+                CatState.EAR_TWITCH,
+                CatState.BREAK_REMIND,
+            )
+        ):
+            return 30
+        return 16
