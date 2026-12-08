@@ -33,7 +33,7 @@
       ]
     },
     "eyes": {
-      "mode": "anime_iris",
+      "mode": "stencil_iris",
       "eyelid_color": [
         254,
         232,
@@ -48,17 +48,21 @@
       "items": [
         {
           "file": "curious_iris_l.png",
-          "cx": 144.0,
-          "cy": 173.0,
-          "rx": 18.0,
-          "ry": 17.0
+          "cx": 142.5,
+          "cy": 185.0,
+          "rx": 15.5,
+          "ry": 14.0,
+          "max_dx": 6.2,
+          "max_dy": 2.4
         },
         {
           "file": "curious_iris_r.png",
-          "cx": 208.0,
-          "cy": 175.0,
-          "rx": 18.0,
-          "ry": 17.0
+          "cx": 207.5,
+          "cy": 188.0,
+          "rx": 18.5,
+          "ry": 14.0,
+          "max_dx": 7.2,
+          "max_dy": 2.2
         }
       ]
     }
@@ -97,7 +101,7 @@
       ]
     },
     "eyes": {
-      "mode": "anime_iris",
+      "mode": "stencil_iris",
       "eyelid_color": [
         254,
         232,
@@ -112,17 +116,21 @@
       "items": [
         {
           "file": "focus_iris_l.png",
-          "cx": 147.0,
-          "cy": 166.0,
-          "rx": 16.5,
-          "ry": 15.5
+          "cx": 144.0,
+          "cy": 172.0,
+          "rx": 13.0,
+          "ry": 12.0,
+          "max_dx": 5.2,
+          "max_dy": 2.2
         },
         {
           "file": "focus_iris_r.png",
-          "cx": 206.0,
-          "cy": 166.0,
-          "rx": 16.5,
-          "ry": 15.5
+          "cx": 200.0,
+          "cy": 172.0,
+          "rx": 15.0,
+          "ry": 12.0,
+          "max_dx": 5.7,
+          "max_dy": 2.2
         }
       ]
     }
@@ -161,7 +169,7 @@
       ]
     },
     "eyes": {
-      "mode": "anime_iris",
+      "mode": "stencil_iris",
       "eyelid_color": [
         254,
         232,
@@ -176,17 +184,21 @@
       "items": [
         {
           "file": "break_iris_l.png",
-          "cx": 144.0,
-          "cy": 163.0,
-          "rx": 17.5,
-          "ry": 16.5
+          "cx": 128.5,
+          "cy": 172.5,
+          "rx": 13.5,
+          "ry": 12.5,
+          "max_dx": 5.7,
+          "max_dy": 2.2
         },
         {
           "file": "break_iris_r.png",
-          "cx": 204.0,
-          "cy": 163.0,
-          "rx": 17.5,
-          "ry": 16.5
+          "cx": 189.5,
+          "cy": 172.5,
+          "rx": 16.5,
+          "ry": 12.5,
+          "max_dx": 6.2,
+          "max_dy": 2.2
         }
       ]
     }

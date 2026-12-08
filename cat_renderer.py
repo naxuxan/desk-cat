@@ -70,6 +70,8 @@ class RigEyeItem:
     cy: float
     rx: float
     ry: float
+    max_dx: float = 4.2
+    max_dy: float = 2.8
 
 
 @dataclass
@@ -162,6 +164,8 @@ class CatRenderer:
                                             cy=float(item["cy"]),
                                             rx=float(item["rx"]),
                                             ry=float(item["ry"]),
+                                            max_dx=float(item.get("max_dx", 4.2)),
+                                            max_dy=float(item.get("max_dy", 2.8)),
                                         )
                                     )
                         rigged[key] = layer
@@ -353,62 +357,53 @@ class CatRenderer:
         # 2. Body layer (head, bangs, star clip, outfit, empty eye sockets)
         painter.drawPixmap(0, 0, rig.body)
 
-        # 3. Dynamic mouse-tracking eyes + smooth natural blinking
+        # 3. Dynamic mouse-tracking eyes + smooth natural blinking behind stencil FG frame
         if rig.eyes:
-            is_hakimi = skin == "hakimi"
             blink = max(0.0, min(1.0, pose.blink))
-            gaze_x = pose.look_x * (6.2 if is_hakimi else 5.2)
-            gaze_y = pose.look_y * (3.8 if is_hakimi else 3.4)
 
             for eye in rig.eyes:
                 cx, cy, rx, ry = eye.cx, eye.cy, eye.rx, eye.ry
+                gaze_x = pose.look_x * eye.max_dx
+                gaze_y = pose.look_y * eye.max_dy
+
                 painter.save()
-                clip = QPainterPath()
-                clip.addEllipse(QPointF(cx, cy), rx * 0.96, ry * 0.96)
-                painter.setClipPath(clip)
+                # Elliptical clip strictly inside the 14px FG stencil frame (zero corner bleed!)
+                eclip = QPainterPath()
+                eclip.addEllipse(QRectF(cx - rx * 1.08, cy - ry * 1.08, rx * 2.16, ry * 2.16))
+                painter.setClipPath(eclip)
 
                 # Moving genuine hand-drawn iris/pupil
-                if blink < 0.85:
+                if blink < 0.92:
                     painter.save()
                     painter.translate(cx + gaze_x, cy + gaze_y)
-                    painter.scale(1.0, max(0.08, 1.0 - blink * 0.9))
+                    painter.scale(1.0, max(0.12, 1.0 - blink * 0.85))
                     painter.translate(-cx, -cy)
                     painter.drawPixmap(0, 0, eye.pixmap)
                     painter.restore()
 
-                # Smooth descending eyelid + curved closing lash arc during blink
+                # Smooth descending eyelid + curved closing lash crease
                 if blink > 0.02:
-                    if not is_hakimi:
-                        painter.setClipping(False)
-                        bclip = QPainterPath()
-                        bclip.addEllipse(QPointF(cx, cy), rx * 1.12, ry * 1.12)
-                        painter.setClipPath(bclip)
-
-                    lid_h = (ry * 2.35) * blink
-                    lid_y = cy - ry * 1.15
+                    lid_h = (ry * 2.4) * blink
+                    lid_y = cy - ry * 1.18
                     painter.setPen(Qt.NoPen)
                     painter.setBrush(QBrush(rig.eyelid_color))
-                    painter.drawRect(QRectF(cx - rx * 1.2, lid_y, rx * 2.4, lid_h))
+                    painter.drawRect(QRectF(cx - rx * 1.15, lid_y, rx * 2.3, lid_h))
 
-                    edge_y = min(cy + ry * 0.45, lid_y + lid_h)
+                    edge_y = min(cy + ry * 0.30, lid_y + lid_h)
                     arc = QPainterPath()
-                    arc.moveTo(cx - rx * 0.92, edge_y - 2.0)
-                    arc.quadTo(cx, edge_y + 5.5 * blink, cx + rx * 0.92, edge_y - 2.0)
+                    arc.moveTo(cx - rx * 1.0, edge_y - 2.0)
+                    arc.quadTo(cx, edge_y + 4.5 * blink, cx + rx * 1.0, edge_y - 2.0)
                     painter.setPen(
-                        QPen(rig.lash_color, 4.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+                        QPen(rig.lash_color, 3.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
                     )
                     painter.setBrush(Qt.NoBrush)
                     painter.drawPath(arc)
 
                 painter.restore()
 
-            # Foreground upper lashes & golden glasses rim drawn on top
-            if rig.eye_fg is not None and (blink < 0.35 or pose_key == "focus"):
-                painter.save()
-                if blink > 0.05 and pose_key != "focus":
-                    painter.setOpacity(opacity * max(0.0, 1.0 - blink * 2.8))
+            # Pixel-exact stencil foreground frame ALWAYS on top (real bangs, lashes, gold glasses!)
+            if rig.eye_fg is not None:
                 painter.drawPixmap(0, 0, rig.eye_fg)
-                painter.restore()
 
         painter.restore()
 

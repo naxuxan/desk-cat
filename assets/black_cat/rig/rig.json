@@ -33,32 +33,36 @@
       ]
     },
     "eyes": {
-      "mode": "kitten_pupil",
+      "mode": "stencil_pupil",
       "eyelid_color": [
-        75,
-        70,
-        82
+        74,
+        69,
+        81
       ],
       "lash_color": [
-        34,
-        29,
-        38
+        28,
+        24,
+        34
       ],
       "fg_file": "curious_eye_fg.png",
       "items": [
         {
           "file": "curious_iris_l.png",
-          "cx": 102.0,
-          "cy": 153.0,
-          "rx": 17.5,
-          "ry": 18.5
+          "cx": 101.5,
+          "cy": 152.5,
+          "rx": 11.5,
+          "ry": 14.5,
+          "max_dx": 3.7,
+          "max_dy": 3.8
         },
         {
           "file": "curious_iris_r.png",
-          "cx": 161.0,
+          "cx": 165.5,
           "cy": 166.0,
-          "rx": 18.5,
-          "ry": 18.5
+          "rx": 16.5,
+          "ry": 16.0,
+          "max_dx": 5.3,
+          "max_dy": 4.2
         }
       ]
     }
@@ -97,32 +101,36 @@
       ]
     },
     "eyes": {
-      "mode": "kitten_pupil",
+      "mode": "stencil_pupil",
       "eyelid_color": [
-        75,
-        70,
-        82
+        74,
+        69,
+        81
       ],
       "lash_color": [
-        34,
-        29,
-        38
+        28,
+        24,
+        34
       ],
       "fg_file": "focus_eye_fg.png",
       "items": [
         {
           "file": "focus_iris_l.png",
-          "cx": 116.0,
-          "cy": 174.0,
-          "rx": 17.0,
-          "ry": 17.5
+          "cx": 102.5,
+          "cy": 172.5,
+          "rx": 11.2,
+          "ry": 14.0,
+          "max_dx": 3.6,
+          "max_dy": 3.6
         },
         {
           "file": "focus_iris_r.png",
-          "cx": 178.0,
-          "cy": 177.0,
-          "rx": 17.5,
-          "ry": 17.5
+          "cx": 169.5,
+          "cy": 174.5,
+          "rx": 14.2,
+          "ry": 14.2,
+          "max_dx": 4.5,
+          "max_dy": 3.7
         }
       ]
     }
@@ -161,32 +169,36 @@
       ]
     },
     "eyes": {
-      "mode": "kitten_pupil",
+      "mode": "stencil_pupil",
       "eyelid_color": [
-        75,
-        70,
-        82
+        74,
+        69,
+        81
       ],
       "lash_color": [
-        34,
-        29,
-        38
+        28,
+        24,
+        34
       ],
       "fg_file": "break_eye_fg.png",
       "items": [
         {
           "file": "break_iris_l.png",
-          "cx": 110.0,
-          "cy": 152.0,
-          "rx": 17.5,
-          "ry": 18.0
+          "cx": 95.0,
+          "cy": 158.0,
+          "rx": 10.0,
+          "ry": 13.8,
+          "max_dx": 3.4,
+          "max_dy": 3.6
         },
         {
           "file": "break_iris_r.png",
-          "cx": 174.0,
-          "cy": 157.0,
-          "rx": 18.0,
-          "ry": 18.0
+          "cx": 160.0,
+          "cy": 163.0,
+          "rx": 16.0,
+          "ry": 15.8,
+          "max_dx": 5.1,
+          "max_dy": 4.1
         }
       ]
     }
