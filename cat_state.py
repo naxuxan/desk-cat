@@ -63,10 +63,13 @@ class AnimPose:
     right_ear_twitch: float = 0.0  # degrees
     ear_relax: float = 0.0  # 0..1 airplane-ear droop when purring
 
-    # Tail
+    # Tail & Hair spring physics
     tail_phase: float = 0.0
     tail_amp: float = 0.35
     tail_lift: float = 0.0  # 0..1 tail raises during stretch / break
+    tail_angle: float = 0.0  # degrees (-14..14) for articulated tail wag
+    hair_sway: float = 0.0  # -1.2..1.2 spring-damper horizontal sway inertia
+    ahoge_angle: float = 0.0  # degrees (-16..16) bouncy spring ahoge
 
     # Blush & mouth
     blush: float = 0.25  # 0..1
@@ -135,8 +138,11 @@ class CatBrain:
         self._bubble_timer: float = 0.0
         self._bubble_max_time: float = 0.0
 
-        # Dragging state
+        # Dragging & spring-damper secondary motion physics
         self.is_dragging: bool = False
+        self._hair_vel: float = 0.0
+        self._ahoge_vel: float = 0.0
+        self._prev_look_x: float = 0.0
 
     # ------------------------------------------------------------------
     # Public Controls
@@ -203,12 +209,23 @@ class CatBrain:
         self._mouse_dx = _clamp(dx, -1.0, 1.0)
         self._mouse_dy = _clamp(dy, -1.0, 1.0)
 
+    def on_drag_motion(self, dx_px: float, dy_px: float) -> None:
+        """Feed window drag velocity into hair, ahoge, and tail spring inertia."""
+        # Hair & ahoge trail in the opposite direction of movement!
+        imp = _clamp(-dx_px * 0.14, -4.5, 4.5)
+        self._hair_vel += imp * 2.2
+        self._ahoge_vel += imp * 18.0 + _clamp(dy_px * 0.6, -12.0, 12.0)
+
     def on_pet_head(self, local_x: float, local_y: float) -> None:
         """Called when user clicks the cat's head/body."""
         now = time.monotonic()
         self._pet_times = [t for t in self._pet_times if now - t < 1.6]
         self._pet_times.append(now)
         self._pet_squish_impulse = 1.0
+        # Playful "duang duang" bounce on ahoge & soft hair swoosh on head pat!
+        kick_dir = -1.0 if local_x >= 0 else 1.0
+        self._ahoge_vel += kick_dir * random.uniform(75.0, 115.0)
+        self._hair_vel += kick_dir * random.uniform(2.2, 3.6)
 
         # Dismiss break reminder politely on click
         if self.state == CatState.BREAK_REMIND:
@@ -570,6 +587,39 @@ class CatBrain:
         p.tail_amp = _lerp(p.tail_amp, target_tail_amp, s_slow)
         p.tail_lift = _lerp(p.tail_lift, target_tail_lift, s_med)
 
+        # --- Secondary Motion Spring-Damper Physics (Hair, Ahoge, Tail) ---
+        # Gentle ambient breeze + head-turn inertia + state sway
+        breeze = math.sin(self._t * 1.15) * 0.22 + math.sin(self._t * 2.35 + 0.8) * 0.10
+        gaze_delta = (p.look_x - self._prev_look_x) / max(0.016, dt)
+        self._prev_look_x = p.look_x
+
+        hair_target = breeze - p.look_x * 0.18
+        if self.state == CatState.PURR:
+            hair_target += math.sin(self._t * 3.6) * 0.28
+        elif self.state == CatState.BREAK_REMIND:
+            hair_target += math.sin(self._t * 5.2) * 0.35
+
+        # 2nd-order damped spring for flowing hair sway
+        self._hair_vel += (-gaze_delta * 0.12) * dt
+        hair_acc = (hair_target - p.hair_sway) * 26.0 - self._hair_vel * 5.2
+        self._hair_vel += hair_acc * dt
+        p.hair_sway = _clamp(p.hair_sway + self._hair_vel * dt, -1.25, 1.25)
+
+        # Livelier spring for curly ahoge ("duang duang" bounce!)
+        ahoge_target = breeze * 14.0 - p.head_tilt * 0.55
+        if self.state == CatState.PURR:
+            ahoge_target += math.sin(self._t * 5.4) * 5.0
+        elif self.state == CatState.BREAK_REMIND:
+            ahoge_target += math.sin(self._t * 5.2) * 7.5
+        self._ahoge_vel += (-gaze_delta * 1.6) * dt
+        ahoge_acc = (ahoge_target - p.ahoge_angle) * 42.0 - self._ahoge_vel * 4.4
+        self._ahoge_vel += ahoge_acc * dt
+        p.ahoge_angle = _clamp(p.ahoge_angle + self._ahoge_vel * dt, -16.0, 16.0)
+
+        # Articulated tail wag + drag trail
+        raw_tail = math.sin(p.tail_phase) * 12.5 * p.tail_amp + p.hair_sway * 4.8
+        p.tail_angle = _clamp(raw_tail, -14.0, 14.0)
+
         p.blush = _lerp(p.blush, target_blush, s_med)
         p.mouth_smile = _lerp(p.mouth_smile, target_smile, s_med)
         p.glasses_alpha = _lerp(p.glasses_alpha, target_glasses_alpha, s_med)
@@ -655,6 +705,8 @@ class CatBrain:
             or self.pose.bubble_alpha > 0.02
             or self._blink_progress > 0.0
             or self._ambient_ear_active > 0.0
+            or abs(self._hair_vel) > 0.08
+            or abs(self._ahoge_vel) > 1.5
             or self.state
             in (
                 CatState.CURIOUS,
@@ -665,4 +717,4 @@ class CatBrain:
             )
         ):
             return 30
-        return 16
+        return 22

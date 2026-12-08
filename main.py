@@ -192,6 +192,7 @@ class DeskCatWidget(QWidget):
 
         # Interaction state
         self._press_global: Optional[QPoint] = None
+        self._last_drag_global: Optional[QPoint] = None
         self._drag_offset: QPoint = QPoint()
         self._moved_during_press: bool = False
         self._hovering_cat: bool = False
@@ -490,6 +491,7 @@ class DeskCatWidget(QWidget):
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.LeftButton:
             self._press_global = event.globalPos()
+            self._last_drag_global = event.globalPos()
             self._drag_offset = event.globalPos() - self.frameGeometry().topLeft()
             self._moved_during_press = False
             event.accept()
@@ -507,6 +509,13 @@ class DeskCatWidget(QWidget):
                     self.brain.is_dragging = True
                     self._glide_target = None
                     self.setCursor(Qt.ClosedHandCursor)
+                if self._last_drag_global is not None:
+                    delta = event.globalPos() - self._last_drag_global
+                    self.brain.on_drag_motion(
+                        delta.x() / self.scale_factor,
+                        delta.y() / self.scale_factor,
+                    )
+                self._last_drag_global = event.globalPos()
                 self.move(event.globalPos() - self._drag_offset)
             event.accept()
         else:

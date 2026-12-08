@@ -84,7 +84,14 @@ class RigPoseLayers:
     ear_l_pivot: Tuple[float, float] = (0.0, 0.0)
     ear_r: Optional[QPixmap] = None
     ear_r_pivot: Tuple[float, float] = (0.0, 0.0)
-    eye_mode: Optional[str] = None  # "anime_iris" or "kitten_pupil"
+    ahoge: Optional[QPixmap] = None
+    ahoge_pivot: Tuple[float, float] = (0.0, 0.0)
+    hair_back: Optional[QPixmap] = None
+    hair_y_min: float = 140.0
+    hair_y_max: float = 290.0
+    tail: Optional[QPixmap] = None
+    tail_pivot: Tuple[float, float] = (0.0, 0.0)
+    eye_mode: Optional[str] = None  # "stencil_iris" or "stencil_pupil"
     eyelid_color: QColor = field(default_factory=lambda: QColor(254, 232, 224))
     lash_color: QColor = field(default_factory=lambda: QColor(74, 48, 70))
     eye_fg: Optional[QPixmap] = None
@@ -150,6 +157,28 @@ class CatRenderer:
                                 float(meta["ear_r"]["pivot"][1]),
                             ),
                         )
+                        if "ahoge" in meta:
+                            apm = QPixmap(str(rig_dir / meta["ahoge"]["file"]))
+                            if not apm.isNull():
+                                layer.ahoge = apm
+                                layer.ahoge_pivot = (
+                                    float(meta["ahoge"]["pivot"][0]),
+                                    float(meta["ahoge"]["pivot"][1]),
+                                )
+                        if "hair_back" in meta:
+                            hpm = QPixmap(str(rig_dir / meta["hair_back"]["file"]))
+                            if not hpm.isNull():
+                                layer.hair_back = hpm
+                                layer.hair_y_min = float(meta["hair_back"].get("y_min", 140.0))
+                                layer.hair_y_max = float(meta["hair_back"].get("y_max", 290.0))
+                        if "tail" in meta:
+                            tpm = QPixmap(str(rig_dir / meta["tail"]["file"]))
+                            if not tpm.isNull():
+                                layer.tail = tpm
+                                layer.tail_pivot = (
+                                    float(meta["tail"]["pivot"][0]),
+                                    float(meta["tail"]["pivot"][1]),
+                                )
                         if "eyes" in meta:
                             em = meta["eyes"]
                             layer.eye_mode = em.get("mode")
@@ -341,6 +370,46 @@ class CatRenderer:
         # Map 400x330 source space into logical sprite box anchored at (0, 0) = perch center
         painter.translate(-SPRITE_LOGICAL_W * 0.5, -SPRITE_PERCH_LOCAL_Y)
         painter.scale(SPRITE_LOGICAL_W / SRC_W, SPRITE_LOGICAL_H / SRC_H)
+
+        # 0. Flowing back-hair wind-wave deformer (Hakimi) drawn BEHIND body/sleeves!
+        if rig.hair_back is not None:
+            y0 = rig.hair_y_min
+            y1 = rig.hair_y_max
+            strips = 16
+            sh = (y1 - y0) / strips
+            sway_px = pose.hair_sway * 7.2
+            t_now = pose.time
+            for i in range(strips):
+                sy = y0 + i * sh
+                t = (i + 0.5) / strips
+                # Gentle traveling wind ripple from hair root down to wavy curls + spring inertia
+                wind = math.sin(t * 3.4 - t_now * 2.5) * 3.2 + math.sin(t * 5.8 - t_now * 4.1) * 0.9
+                dx = max(-9.5, min(9.5, (t ** 1.25) * (wind + sway_px)))
+                src_r = QRectF(0.0, sy, SRC_W, sh + 1.0)
+                dst_r = QRectF(dx, sy, SRC_W, sh + 1.0)
+                painter.drawPixmap(dst_r, rig.hair_back, src_r)
+
+        # 0b. Articulated fluffy tail (Black Cat) drawn BEHIND body!
+        if rig.tail is not None:
+            tx, ty = rig.tail_pivot
+            tail_deg = max(-14.0, min(14.0, pose.tail_angle))
+            painter.save()
+            painter.translate(tx, ty)
+            painter.rotate(tail_deg)
+            painter.translate(-tx, -ty)
+            painter.drawPixmap(0, 0, rig.tail)
+            painter.restore()
+
+        # 0c. Articulated bouncy curly ahoge (Hakimi) drawn BEHIND bangs!
+        if rig.ahoge is not None:
+            ax, ay = rig.ahoge_pivot
+            ahoge_deg = max(-16.0, min(16.0, pose.ahoge_angle))
+            painter.save()
+            painter.translate(ax, ay)
+            painter.rotate(ahoge_deg)
+            painter.translate(-ax, -ay)
+            painter.drawPixmap(0, 0, rig.ahoge)
+            painter.restore()
 
         # Clamp ear angles softly so tucked base skirt always stays seamless
         ear_l_deg = max(-14.0, min(14.0, pose.left_ear_twitch))
