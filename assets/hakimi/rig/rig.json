@@ -18,15 +18,16 @@
     "ahoge": {
       "file": "doze_ahoge.png",
       "pivot": [
-        156,
-        60
+        158,
+        66
       ]
     },
     "hair_back": {
       "file": "doze_hair_back.png",
-      "y_min": 146,
+      "y_min": 148,
       "y_max": 324
-    }
+    },
+    "perch_y_src": 261.0
   },
   "curious": {
     "body": "curious_body.png",
@@ -88,14 +89,15 @@
       "file": "curious_ahoge.png",
       "pivot": [
         184,
-        54
+        57
       ]
     },
     "hair_back": {
       "file": "curious_hair_back.png",
       "y_min": 148,
       "y_max": 288
-    }
+    },
+    "perch_y_src": 284.0
   },
   "purr": {
     "body": "purr_body.png",
@@ -117,14 +119,15 @@
       "file": "purr_ahoge.png",
       "pivot": [
         179,
-        60
+        63
       ]
     },
     "hair_back": {
       "file": "purr_hair_back.png",
       "y_min": 148,
       "y_max": 280
-    }
+    },
+    "perch_y_src": 272.0
   },
   "focus": {
     "body": "focus_body.png",
@@ -186,14 +189,15 @@
       "file": "focus_ahoge.png",
       "pivot": [
         184,
-        54
+        57
       ]
     },
     "hair_back": {
       "file": "focus_hair_back.png",
       "y_min": 148,
       "y_max": 282
-    }
+    },
+    "perch_y_src": 274.0
   },
   "stretch": {
     "body": "stretch_body.png",
@@ -215,14 +219,15 @@
       "file": "stretch_ahoge.png",
       "pivot": [
         174,
-        54
+        57
       ]
     },
     "hair_back": {
       "file": "stretch_hair_back.png",
       "y_min": 122,
       "y_max": 290
-    }
+    },
+    "perch_y_src": 282.0
   },
   "break": {
     "body": "break_body.png",
@@ -284,13 +289,14 @@
       "file": "break_ahoge.png",
       "pivot": [
         172,
-        56
+        59
       ]
     },
     "hair_back": {
       "file": "break_hair_back.png",
       "y_min": 144,
       "y_max": 288
-    }
+    },
+    "perch_y_src": 282.0
   }
 }

@@ -38,7 +38,7 @@ ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
 # Logical widget coordinate space (scaled by user_scale)
 BASE_WIDTH = 240.0
-BASE_HEIGHT = 228.0
+BASE_HEIGHT = 242.0
 PERCH_Y = 200.0  # Baseline where cat belly / sleeves rest on taskbar or window edge
 CAT_CENTER_X = 120.0
 HEAD_CENTER = (120.0, 128.0)
@@ -91,6 +91,7 @@ class RigPoseLayers:
     hair_y_max: float = 290.0
     tail: Optional[QPixmap] = None
     tail_pivot: Tuple[float, float] = (0.0, 0.0)
+    perch_y_src: float = 286.0
     eye_mode: Optional[str] = None  # "stencil_iris" or "stencil_pupil"
     eyelid_color: QColor = field(default_factory=lambda: QColor(254, 232, 224))
     lash_color: QColor = field(default_factory=lambda: QColor(74, 48, 70))
@@ -179,6 +180,8 @@ class CatRenderer:
                                     float(meta["tail"]["pivot"][0]),
                                     float(meta["tail"]["pivot"][1]),
                                 )
+                        if "perch_y_src" in meta:
+                            layer.perch_y_src = float(meta["perch_y_src"])
                         if "eyes" in meta:
                             em = meta["eyes"]
                             layer.eye_mode = em.get("mode")
@@ -367,24 +370,33 @@ class CatRenderer:
 
         painter.save()
         painter.setOpacity(opacity)
-        # Map 400x330 source space into logical sprite box anchored at (0, 0) = perch center
-        painter.translate(-SPRITE_LOGICAL_W * 0.5, -SPRITE_PERCH_LOCAL_Y)
-        painter.scale(SPRITE_LOGICAL_W / SRC_W, SPRITE_LOGICAL_H / SRC_H)
+        # Map 400x330 source space into logical sprite box anchored flush on per-pose perch_y_src!
+        scale_x = SPRITE_LOGICAL_W / SRC_W
+        scale_y = SPRITE_LOGICAL_H / SRC_H
+        perch_local_y = rig.perch_y_src * scale_y
+        painter.translate(-SPRITE_LOGICAL_W * 0.5, -perch_local_y)
+        painter.scale(scale_x, scale_y)
 
         # 0. Flowing back-hair wind-wave deformer (Hakimi) drawn BEHIND body/sleeves!
+        # Top weld zone (y0..y0+16) stays strictly dx=0.0 so ZERO horizontal seam ever appears at eyebrow level!
         if rig.hair_back is not None:
             y0 = rig.hair_y_min
             y1 = rig.hair_y_max
+            weld_h = min(16.0, max(0.0, (y1 - y0) * 0.14))
+            if weld_h > 0.5:
+                weld_r = QRectF(0.0, y0, SRC_W, weld_h + 1.0)
+                painter.drawPixmap(weld_r, rig.hair_back, weld_r)
+
+            wave_y0 = y0 + weld_h
             strips = 16
-            sh = (y1 - y0) / strips
+            sh = max(1.0, (y1 - wave_y0) / strips)
             sway_px = pose.hair_sway * 7.2
             t_now = pose.time
             for i in range(strips):
-                sy = y0 + i * sh
-                t = (i + 0.5) / strips
-                # Gentle traveling wind ripple from hair root down to wavy curls + spring inertia
+                sy = wave_y0 + i * sh
+                t = i / float(strips)  # starts at exact 0.0 -> quadratic ease-in with zero slope!
                 wind = math.sin(t * 3.4 - t_now * 2.5) * 3.2 + math.sin(t * 5.8 - t_now * 4.1) * 0.9
-                dx = max(-9.5, min(9.5, (t ** 1.25) * (wind + sway_px)))
+                dx = max(-9.5, min(9.5, (t * t) * (wind + sway_px)))
                 src_r = QRectF(0.0, sy, SRC_W, sh + 1.0)
                 dst_r = QRectF(dx, sy, SRC_W, sh + 1.0)
                 painter.drawPixmap(dst_r, rig.hair_back, src_r)
