@@ -102,12 +102,15 @@ class CatBrain:
         self._state_timer: float = 0.0
 
         # Idle micro-action schedulers
-        self._next_twitch_in: float = random.uniform(6.0, 13.0)
+        self._next_twitch_in: float = random.uniform(4.0, 9.0)
         self._next_stretch_in: float = random.uniform(35.0, 65.0)
         self._next_zzz_in: float = random.uniform(1.8, 3.2)
-        self._next_blink_in: float = random.uniform(2.5, 5.5)
+        self._next_blink_in: float = random.uniform(2.2, 5.0)
         self._blink_progress: float = 0.0
         self._twitch_side: int = 1  # -1 left, 1 right
+        self._ambient_ear_timer: float = random.uniform(3.5, 7.5)
+        self._ambient_ear_active: float = 0.0
+        self._ambient_ear_side: int = 1
 
         # Mouse proximity tracking
         self._mouse_near: bool = False
@@ -399,16 +402,26 @@ class CatBrain:
         breath_speed = 1.65 if self.state in (CatState.DOZE, CatState.FOCUS) else 2.2
         p.breath = math.sin(self._t * breath_speed)
 
-        # Natural blinking when eyes are open
+        # Natural blinking (with occasional cute cat double-blink!)
         self._next_blink_in -= dt
         if self._next_blink_in <= 0.0:
             self._blink_progress = 1.0
-            self._next_blink_in = random.uniform(2.8, 6.2)
+            # 18% chance of an adorable quick double-blink
+            self._next_blink_in = 0.24 if random.random() < 0.18 else random.uniform(2.4, 5.4)
         if self._blink_progress > 0.0:
-            self._blink_progress = max(0.0, self._blink_progress - dt * 6.5)
+            self._blink_progress = max(0.0, self._blink_progress - dt * 5.8)
             p.blink = math.sin(self._blink_progress * math.pi)
         else:
             p.blink = 0.0
+
+        # Ambient ear micro-wiggle across awake / focus states
+        self._ambient_ear_timer -= dt
+        if self._ambient_ear_timer <= 0.0 and self.state != CatState.EAR_TWITCH:
+            self._ambient_ear_active = 0.55
+            self._ambient_ear_side = random.choice([-1, 1])
+            self._ambient_ear_timer = random.uniform(4.2, 9.5)
+        if self._ambient_ear_active > 0.0:
+            self._ambient_ear_active = max(0.0, self._ambient_ear_active - dt)
 
         # Target parameters per state
         target_eye_open = 0.0
@@ -529,8 +542,29 @@ class CatBrain:
 
         p.ear_relax = _lerp(p.ear_relax, target_ear_relax, s_med)
         if self.state != CatState.EAR_TWITCH:
-            p.left_ear_twitch = _lerp(p.left_ear_twitch, 0.0, s_fast)
-            p.right_ear_twitch = _lerp(p.right_ear_twitch, 0.0, s_fast)
+            # Subtle ambient ear breathing + occasional crisp flick + mouse-alert perk
+            amb_l = math.sin(self._t * 1.4) * 1.4
+            amb_r = -math.sin(self._t * 1.4 + 0.6) * 1.4
+            if self._ambient_ear_active > 0.0:
+                u = 0.55 - self._ambient_ear_active
+                flick = math.sin(u * math.pi * 5.0) * math.exp(-u * 4.5) * 12.5
+                if self._ambient_ear_side < 0:
+                    amb_l -= flick
+                else:
+                    amb_r += flick
+            if self.state == CatState.PURR:
+                amb_l -= 8.5 + math.sin(self._t * 6.0) * 2.0
+                amb_r += 8.5 + math.sin(self._t * 6.0) * 2.0
+            elif self.state == CatState.CURIOUS:
+                amb_l += self._mouse_dx * 2.8
+                amb_r += self._mouse_dx * 2.8
+            elif self.state == CatState.BREAK_REMIND:
+                bounce = math.sin(self._t * 5.2) * 5.5
+                amb_l -= abs(bounce)
+                amb_r += abs(bounce)
+
+            p.left_ear_twitch = _lerp(p.left_ear_twitch, amb_l, s_fast)
+            p.right_ear_twitch = _lerp(p.right_ear_twitch, amb_r, s_fast)
 
         p.tail_phase += dt * target_tail_speed
         p.tail_amp = _lerp(p.tail_amp, target_tail_amp, s_slow)
@@ -619,6 +653,8 @@ class CatBrain:
             self.is_dragging
             or self.particles
             or self.pose.bubble_alpha > 0.02
+            or self._blink_progress > 0.0
+            or self._ambient_ear_active > 0.0
             or self.state
             in (
                 CatState.CURIOUS,

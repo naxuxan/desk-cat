@@ -1,16 +1,19 @@
-"""Hand-drawn Q-version sprite renderer with smooth live tween animations.
+"""Hand-drawn Q-version Live2D-style sprite renderer with dynamic eyes and ears.
 
-Loads transparent high-DPI hand-drawn PNG sprites from `assets/<skin>/` and adds:
-- Smooth pose cross-fading (zero abrupt jumps between states)
-- Volume-preserving breathing squash & stretch anchored on the taskbar baseline
-- Playful ear-twitch impulse & motion flick marks
-- Subtle gaze lean/tilt toward the mouse cursor
-- Juicy petting squish, purr micro-rumble, rising hearts, Zzz, sparkles, and bubbles
+Loads layered transparent high-DPI PNG sprites from `assets/<skin>/rig/` (with
+graceful fallback to flat `assets/<skin>/<pose>.png`) and renders:
+- Independently articulated left & right cat ears (twitching, airplane ears, bouncing)
+- Real hand-drawn watercolor irises/pupils smoothly tracking the global mouse cursor
+- Natural smooth blinking (including blinking behind focus glasses!)
+- Seamless pose cross-fading, volume-preserving breathing squash & stretch,
+  petting squish, purr micro-rumble, rising hearts, Zzz, sparkles, and bubbles.
 """
 
 from __future__ import annotations
 
+import json
 import math
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -41,6 +44,8 @@ CAT_CENTER_X = 120.0
 HEAD_CENTER = (120.0, 128.0)
 
 # High-DPI sprite source geometry (400x330 @2x -> 200x165 logical)
+SRC_W = 400.0
+SRC_H = 330.0
 SPRITE_LOGICAL_W = 200.0
 SPRITE_LOGICAL_H = 165.0
 SPRITE_PERCH_LOCAL_Y = 143.0  # 286 * 0.5
@@ -58,8 +63,31 @@ def _make_pen(color: QColor, width: float = 2.0) -> QPen:
     return QPen(color, width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
 
 
+@dataclass
+class RigEyeItem:
+    pixmap: QPixmap
+    cx: float
+    cy: float
+    rx: float
+    ry: float
+
+
+@dataclass
+class RigPoseLayers:
+    body: QPixmap
+    ear_l: Optional[QPixmap] = None
+    ear_l_pivot: Tuple[float, float] = (0.0, 0.0)
+    ear_r: Optional[QPixmap] = None
+    ear_r_pivot: Tuple[float, float] = (0.0, 0.0)
+    eye_mode: Optional[str] = None  # "anime_iris" or "kitten_pupil"
+    eyelid_color: QColor = field(default_factory=lambda: QColor(254, 232, 224))
+    lash_color: QColor = field(default_factory=lambda: QColor(74, 48, 70))
+    eye_fg: Optional[QPixmap] = None
+    eyes: List[RigEyeItem] = field(default_factory=list)
+
+
 class CatRenderer:
-    """Renders high-DPI hand-drawn cat sprites with smooth procedural tweening."""
+    """Renders high-DPI hand-drawn cat sprites with Live2D eye/ear articulation."""
 
     def __init__(self) -> None:
         self._font_bubble = QFont("Microsoft YaHei UI", 9)
@@ -69,10 +97,11 @@ class CatRenderer:
         self._font_zzz = QFont("Comic Sans MS", 11, QFont.Bold)
         self._font_note = QFont("Segoe UI Symbol", 11, QFont.Bold)
 
-        self._sprites: Dict[str, Dict[str, QPixmap]] = {}
+        self._flat_sprites: Dict[str, Dict[str, QPixmap]] = {}
+        self._rig_layers: Dict[str, Dict[str, RigPoseLayers]] = {}
         self._load_all_sprites()
 
-        # Cross-fade state per renderer instance
+        # Cross-fade state
         self._current_key: str = "doze"
         self._prev_key: str = "doze"
         self._fade_progress: float = 1.0
@@ -81,27 +110,75 @@ class CatRenderer:
     def _load_all_sprites(self) -> None:
         for skin in ("hakimi", "black_cat"):
             skin_dir = ASSETS_DIR / skin
-            loaded: Dict[str, QPixmap] = {}
+            flat: Dict[str, QPixmap] = {}
             for key in POSE_KEYS:
                 path = skin_dir / f"{key}.png"
                 if path.exists():
                     pm = QPixmap(str(path))
                     if not pm.isNull():
-                        loaded[key] = pm
-            self._sprites[skin] = loaded
+                        flat[key] = pm
+            self._flat_sprites[skin] = flat
+
+            # Load Live2D rigged layers if present
+            rig_dir = skin_dir / "rig"
+            manifest_path = rig_dir / "rig.json"
+            rigged: Dict[str, RigPoseLayers] = {}
+            if manifest_path.exists():
+                try:
+                    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                    for key, meta in manifest.items():
+                        body_pm = QPixmap(str(rig_dir / meta["body"]))
+                        if body_pm.isNull():
+                            continue
+                        ear_l_pm = QPixmap(str(rig_dir / meta["ear_l"]["file"]))
+                        ear_r_pm = QPixmap(str(rig_dir / meta["ear_r"]["file"]))
+                        layer = RigPoseLayers(
+                            body=body_pm,
+                            ear_l=ear_l_pm if not ear_l_pm.isNull() else None,
+                            ear_l_pivot=(
+                                float(meta["ear_l"]["pivot"][0]),
+                                float(meta["ear_l"]["pivot"][1]),
+                            ),
+                            ear_r=ear_r_pm if not ear_r_pm.isNull() else None,
+                            ear_r_pivot=(
+                                float(meta["ear_r"]["pivot"][0]),
+                                float(meta["ear_r"]["pivot"][1]),
+                            ),
+                        )
+                        if "eyes" in meta:
+                            em = meta["eyes"]
+                            layer.eye_mode = em.get("mode")
+                            layer.eyelid_color = QColor(*em["eyelid_color"])
+                            layer.lash_color = QColor(*em["lash_color"])
+                            fg_pm = QPixmap(str(rig_dir / em["fg_file"]))
+                            layer.eye_fg = fg_pm if not fg_pm.isNull() else None
+                            for item in em.get("items", []):
+                                ipm = QPixmap(str(rig_dir / item["file"]))
+                                if not ipm.isNull():
+                                    layer.eyes.append(
+                                        RigEyeItem(
+                                            pixmap=ipm,
+                                            cx=float(item["cx"]),
+                                            cy=float(item["cy"]),
+                                            rx=float(item["rx"]),
+                                            ry=float(item["ry"]),
+                                        )
+                                    )
+                        rigged[key] = layer
+                except Exception:
+                    rigged = {}
+            self._rig_layers[skin] = rigged
 
     def get_tray_pixmap(self, skin: str) -> Optional[QPixmap]:
         """Return a crisp avatar pixmap for the Windows system tray icon."""
-        skin_map = self._sprites.get(skin) or {}
+        skin_map = self._flat_sprites.get(skin) or {}
         return skin_map.get("curious") or skin_map.get("doze")
 
     @staticmethod
     def _state_to_pose_key(state: CatState, is_dragging: bool = False) -> str:
         if is_dragging:
             return "curious"
-        if state == CatState.DOZE:
-            return "doze"
-        if state == CatState.EAR_TWITCH:
+        if state in (CatState.DOZE, CatState.EAR_TWITCH):
             return "doze"
         if state == CatState.CURIOUS:
             return "curious"
@@ -133,7 +210,6 @@ class CatRenderer:
         painter.scale(scale, scale)
 
         is_hakimi = skin == "hakimi"
-        skin_map = self._sprites.get(skin) or {}
 
         # Update cross-fade between poses
         dt = max(0.0, min(0.1, pose.time - self._last_pose_time))
@@ -161,20 +237,19 @@ class CatRenderer:
         if is_dragging:
             rot_deg = math.sin(pose.time * 7.5) * 4.5
         elif state == CatState.CURIOUS:
-            rot_deg = pose.look_x * 3.6
-            dx = pose.look_x * 2.4
-            dy = pose.look_y * 1.2
+            rot_deg = pose.look_x * 3.4
+            dx = pose.look_x * 2.2
+            dy = pose.look_y * 1.1
         elif state == CatState.FOCUS:
-            rot_deg = pose.look_x * 1.8
-            dx = pose.look_x * 1.2
+            rot_deg = pose.look_x * 1.6
+            dx = pose.look_x * 1.0
         elif state == CatState.PURR:
             rot_deg = math.sin(pose.time * 3.6) * 2.4
             dx = math.sin(pose.time * 42.0) * 0.8 * pose.purr_vib
             dy = math.cos(pose.time * 37.0) * 0.5 * pose.purr_vib
         elif state == CatState.EAR_TWITCH:
             twitch_imp = (pose.left_ear_twitch + pose.right_ear_twitch) / 18.0
-            rot_deg = twitch_imp * 3.2
-            sy += abs(twitch_imp) * 0.028
+            rot_deg = twitch_imp * 1.4
         elif state == CatState.STRETCH:
             sx += pose.stretch * 0.045
             sy += pose.stretch * 0.032
@@ -182,35 +257,21 @@ class CatRenderer:
             rot_deg = math.sin(pose.time * 5.2) * 3.6
             dy = -abs(math.sin(pose.time * 5.2)) * 2.4
 
-        # Draw sprite(s) anchored cleanly on PERCH_Y
+        # Draw articulated sprite(s) anchored cleanly on PERCH_Y
         painter.save()
         painter.translate(CAT_CENTER_X + dx, PERCH_Y + dy)
         painter.rotate(rot_deg)
         painter.scale(sx, sy)
 
-        dst_rect = QRectF(
-            -SPRITE_LOGICAL_W * 0.5,
-            -SPRITE_PERCH_LOCAL_Y,
-            SPRITE_LOGICAL_W,
-            SPRITE_LOGICAL_H,
-        )
-
-        cur_pm = skin_map.get(self._current_key)
-        prev_pm = skin_map.get(self._prev_key)
-
-        if self._fade_progress < 0.99 and prev_pm is not None and cur_pm is not None:
-            # Smooth ease-out cross-fade
+        if self._fade_progress < 0.99 and self._prev_key != self._current_key:
             u = self._fade_progress
             eased = u * u * (3.0 - 2.0 * u)
-            painter.setOpacity(1.0 - eased)
-            painter.drawPixmap(dst_rect, prev_pm, QRectF(prev_pm.rect()))
-            painter.setOpacity(eased)
-            painter.drawPixmap(dst_rect, cur_pm, QRectF(cur_pm.rect()))
-            painter.setOpacity(1.0)
-        elif cur_pm is not None:
-            painter.drawPixmap(dst_rect, cur_pm, QRectF(cur_pm.rect()))
+            self._draw_rigged_pose(painter, skin, self._prev_key, pose, opacity=1.0 - eased)
+            self._draw_rigged_pose(painter, skin, self._current_key, pose, opacity=eased)
+        else:
+            self._draw_rigged_pose(painter, skin, self._current_key, pose, opacity=1.0)
 
-        # Playful little anime twitch-lines near ear during EAR_TWITCH!
+        # Playful subtle motion flick lines near twitching ear during EAR_TWITCH
         if state == CatState.EAR_TWITCH:
             self._draw_ear_twitch_marks(painter, pose, is_hakimi)
 
@@ -226,6 +287,128 @@ class CatRenderer:
         # 5. Hand-drawn speech bubble
         if pose.bubble_alpha > 0.02 and pose.bubble_text:
             self._draw_bubble(painter, pose.bubble_text, pose.bubble_alpha, is_hakimi)
+
+        painter.restore()
+
+    # ------------------------------------------------------------------
+    # Live2D Layered Pose Drawing (Articulated Ears + Tracking/Blinking Eyes)
+    # ------------------------------------------------------------------
+    def _draw_rigged_pose(
+        self,
+        painter: QPainter,
+        skin: str,
+        pose_key: str,
+        pose: AnimPose,
+        opacity: float = 1.0,
+    ) -> None:
+        if opacity <= 0.01:
+            return
+
+        rig = (self._rig_layers.get(skin) or {}).get(pose_key)
+        if rig is None:
+            # Graceful fallback to flat sprite
+            pm = (self._flat_sprites.get(skin) or {}).get(pose_key)
+            if pm is not None:
+                painter.save()
+                painter.setOpacity(opacity)
+                dst_rect = QRectF(
+                    -SPRITE_LOGICAL_W * 0.5,
+                    -SPRITE_PERCH_LOCAL_Y,
+                    SPRITE_LOGICAL_W,
+                    SPRITE_LOGICAL_H,
+                )
+                painter.drawPixmap(dst_rect, pm, QRectF(pm.rect()))
+                painter.restore()
+            return
+
+        painter.save()
+        painter.setOpacity(opacity)
+        # Map 400x330 source space into logical sprite box anchored at (0, 0) = perch center
+        painter.translate(-SPRITE_LOGICAL_W * 0.5, -SPRITE_PERCH_LOCAL_Y)
+        painter.scale(SPRITE_LOGICAL_W / SRC_W, SPRITE_LOGICAL_H / SRC_H)
+
+        # Clamp ear angles softly so tucked base skirt always stays seamless
+        ear_l_deg = max(-14.0, min(14.0, pose.left_ear_twitch))
+        ear_r_deg = max(-14.0, min(14.0, pose.right_ear_twitch))
+
+        # 1. Articulated left & right ears drawn BEHIND head/bangs/star-clip
+        if rig.ear_l is not None:
+            px, py = rig.ear_l_pivot
+            painter.save()
+            painter.translate(px, py)
+            painter.rotate(ear_l_deg)
+            painter.translate(-px, -py)
+            painter.drawPixmap(0, 0, rig.ear_l)
+            painter.restore()
+
+        if rig.ear_r is not None:
+            px, py = rig.ear_r_pivot
+            painter.save()
+            painter.translate(px, py)
+            painter.rotate(ear_r_deg)
+            painter.translate(-px, -py)
+            painter.drawPixmap(0, 0, rig.ear_r)
+            painter.restore()
+
+        # 2. Body layer (head, bangs, star clip, outfit, empty eye sockets)
+        painter.drawPixmap(0, 0, rig.body)
+
+        # 3. Dynamic mouse-tracking eyes + smooth natural blinking
+        if rig.eyes:
+            is_hakimi = skin == "hakimi"
+            blink = max(0.0, min(1.0, pose.blink))
+            gaze_x = pose.look_x * (6.2 if is_hakimi else 5.2)
+            gaze_y = pose.look_y * (3.8 if is_hakimi else 3.4)
+
+            for eye in rig.eyes:
+                cx, cy, rx, ry = eye.cx, eye.cy, eye.rx, eye.ry
+                painter.save()
+                clip = QPainterPath()
+                clip.addEllipse(QPointF(cx, cy), rx * 0.96, ry * 0.96)
+                painter.setClipPath(clip)
+
+                # Moving genuine hand-drawn iris/pupil
+                if blink < 0.85:
+                    painter.save()
+                    painter.translate(cx + gaze_x, cy + gaze_y)
+                    painter.scale(1.0, max(0.08, 1.0 - blink * 0.9))
+                    painter.translate(-cx, -cy)
+                    painter.drawPixmap(0, 0, eye.pixmap)
+                    painter.restore()
+
+                # Smooth descending eyelid + curved closing lash arc during blink
+                if blink > 0.02:
+                    if not is_hakimi:
+                        painter.setClipping(False)
+                        bclip = QPainterPath()
+                        bclip.addEllipse(QPointF(cx, cy), rx * 1.12, ry * 1.12)
+                        painter.setClipPath(bclip)
+
+                    lid_h = (ry * 2.35) * blink
+                    lid_y = cy - ry * 1.15
+                    painter.setPen(Qt.NoPen)
+                    painter.setBrush(QBrush(rig.eyelid_color))
+                    painter.drawRect(QRectF(cx - rx * 1.2, lid_y, rx * 2.4, lid_h))
+
+                    edge_y = min(cy + ry * 0.45, lid_y + lid_h)
+                    arc = QPainterPath()
+                    arc.moveTo(cx - rx * 0.92, edge_y - 2.0)
+                    arc.quadTo(cx, edge_y + 5.5 * blink, cx + rx * 0.92, edge_y - 2.0)
+                    painter.setPen(
+                        QPen(rig.lash_color, 4.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+                    )
+                    painter.setBrush(Qt.NoBrush)
+                    painter.drawPath(arc)
+
+                painter.restore()
+
+            # Foreground upper lashes & golden glasses rim drawn on top
+            if rig.eye_fg is not None and (blink < 0.35 or pose_key == "focus"):
+                painter.save()
+                if blink > 0.05 and pose_key != "focus":
+                    painter.setOpacity(opacity * max(0.0, 1.0 - blink * 2.8))
+                painter.drawPixmap(0, 0, rig.eye_fg)
+                painter.restore()
 
         painter.restore()
 
@@ -250,15 +433,15 @@ class CatRenderer:
     ) -> None:
         side = -1 if abs(pose.left_ear_twitch) >= abs(pose.right_ear_twitch) else 1
         mag = max(abs(pose.left_ear_twitch), abs(pose.right_ear_twitch)) / 18.0
-        alpha = int(min(1.0, mag * 1.4) * 210)
-        if alpha < 15:
+        alpha = int(min(1.0, mag * 1.4) * 200)
+        if alpha < 18:
             return
-        ex = side * (46.0 if is_hakimi else 40.0)
-        ey = -112.0 if is_hakimi else -92.0
+        ex = side * (48.0 if is_hakimi else 42.0)
+        ey = -114.0 if is_hakimi else -92.0
         col = _c("#B2A4FF", alpha) if is_hakimi else _c("#F5CB69", alpha)
-        painter.setPen(_make_pen(col, 2.2))
-        painter.drawLine(QPointF(ex, ey), QPointF(ex + side * 8.0, ey - 7.0))
-        painter.drawLine(QPointF(ex + side * 4.0, ey + 6.0), QPointF(ex + side * 12.0, ey + 2.0))
+        painter.setPen(_make_pen(col, 2.0))
+        painter.drawLine(QPointF(ex, ey), QPointF(ex + side * 7.0, ey - 6.0))
+        painter.drawLine(QPointF(ex + side * 3.5, ey + 6.0), QPointF(ex + side * 11.0, ey + 2.0))
 
     # ------------------------------------------------------------------
     # Floating Particles (Zzz, Hearts, Sparkles, Notes)
