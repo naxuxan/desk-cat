@@ -229,9 +229,12 @@ class CatRenderer:
     def _state_to_pose_key(state: CatState, is_dragging: bool = False, skin: str = "hakimi") -> str:
         if is_dragging:
             return "curious"
-        if state in (CatState.AWAKE, CatState.CURIOUS):
-            # Gemini-nyan props her chin on both hands while awake; Black Cat sits awake attentively!
+        if state == CatState.AWAKE:
+            # Everyday active companion: Hakimi props her chin on both hands; Black Cat sits awake
             return "idle" if skin == "hakimi" else "curious"
+        if state == CatState.CURIOUS:
+            # Mouse approaches near head: leans forward with hands flat on the edge tracking cursor!
+            return "curious"
         if state in (CatState.DOZE, CatState.EAR_TWITCH):
             return "doze"
         if state == CatState.PURR:
