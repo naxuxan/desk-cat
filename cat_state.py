@@ -16,6 +16,7 @@ class CatState(Enum):
     STRETCH = auto()
     CURIOUS = auto()
     PURR = auto()
+    HISS = auto()
     FOCUS = auto()
     BREAK_REMIND = auto()
 
@@ -79,6 +80,13 @@ class AnimPose:
     glasses_alpha: float = 0.0  # 0..1 fade-in for focus glasses
     glasses_y_offset: float = -10.0  # slides onto nose smoothly
 
+    # Secondary interactive overlays (typing rhythm, music beat groove, hiss tremble)
+    typing_bounce: float = 0.0  # 0..1 rhythmic bounce while user types
+    music_groove: float = 0.0  # 0..1 smooth music-playing intensity
+    music_phase: float = 0.0  # continuous groove sway phase
+    music_beat_kick: float = 0.0  # 0..1 decaying pulse on audio beat hits
+    hiss_tremble: float = 0.0  # 0..1 bristling tremble while puffed up & hissing
+
     # Hover / speech bubble
     bubble_text: str = ""
     bubble_alpha: float = 0.0
@@ -121,11 +129,27 @@ class CatBrain:
         self._mouse_dy: float = 0.0
         self._mouse_leave_timer: float = 0.0
 
-        # Petting combo tracking
+        # Petting & rapid-poke hiss tracking
         self._pet_times: List[float] = []
+        self._rapid_poke_times: List[float] = []
+        self._last_poke_time: float = 0.0
+        self._hiss_timer: float = 0.0
+        self._hiss_entered_at: float = 0.0
         self._purr_duration: float = 0.0
         self._purr_heart_timer: float = 0.0
         self._pet_squish_impulse: float = 0.0
+
+        # Typing rhythm companion tracking (anonymous frequency only)
+        self._typing_times: List[float] = []
+        self._typing_bounce_imp: float = 0.0
+        self._typing_streak_sec: float = 0.0
+        self._typing_praise_cd: float = 0.0
+
+        # Music beat groove tracking
+        self._music_level: float = 0.0
+        self._music_playing: bool = False
+        self._music_beat_imp: float = 0.0
+        self._music_note_cd: float = 0.0
 
         # Focus companion timer
         self.focus_active: bool = False
@@ -216,16 +240,87 @@ class CatBrain:
         self._hair_vel += imp * 2.2
         self._ahoge_vel += imp * 18.0 + _clamp(dy_px * 0.6, -12.0, 12.0)
 
+    def on_typing_beat(self, press_count: int) -> None:
+        """React playfully to anonymous typing rhythm (never receives key contents)."""
+        if press_count <= 0 or self.state == CatState.HISS:
+            return
+        now = time.monotonic()
+        for _ in range(min(press_count, 5)):
+            self._typing_times.append(now)
+        self._typing_times = [t for t in self._typing_times if now - t <= 3.0]
+
+        # Subtle rhythmic head/ahoge/ear bounce on each keystroke
+        self._typing_bounce_imp = min(1.0, self._typing_bounce_imp + 0.34 * min(press_count, 3))
+        kick = random.choice([-1.0, 1.0])
+        self._ahoge_vel += kick * random.uniform(22.0, 40.0)
+        self._hair_vel += kick * random.uniform(0.45, 0.85)
+        if random.random() < 0.25:
+            if kick < 0:
+                self.pose.left_ear_twitch = max(-10.0, self.pose.left_ear_twitch - 5.0)
+            else:
+                self.pose.right_ear_twitch = min(10.0, self.pose.right_ear_twitch + 5.0)
+
+    def on_audio_sample(self, level: float, is_playing: bool, beat_hit: bool) -> None:
+        """Drive gentle BGM groove & beat-locked bounce from Windows audio peak meter."""
+        self._music_level = max(0.0, min(1.0, level))
+        self._music_playing = is_playing
+        if (
+            beat_hit
+            and is_playing
+            and not self.is_dragging
+            and self.state not in (CatState.HISS, CatState.STRETCH)
+        ):
+            self._music_beat_imp = min(1.0, max(self._music_beat_imp, 0.50 + level * 0.65))
+            side = 1.0 if math.sin(self.pose.music_phase) >= 0 else -1.0
+            self._ahoge_vel += side * (26.0 + level * 34.0)
+            self._hair_vel += side * (0.7 + level * 0.9)
+            if self._music_note_cd <= 0.0 and random.random() < 0.45:
+                self._spawn_note(random.uniform(-24.0, 24.0), random.uniform(-26.0, -14.0))
+                self._music_note_cd = random.uniform(1.3, 2.4)
+
     def on_pet_head(self, local_x: float, local_y: float) -> None:
         """Called when user clicks the cat's head/body."""
         now = time.monotonic()
+        since_last = now - self._last_poke_time
+        self._last_poke_time = now
+
         self._pet_times = [t for t in self._pet_times if now - t < 1.6]
         self._pet_times.append(now)
+        self._rapid_poke_times = [t for t in self._rapid_poke_times if now - t < 3.2]
+        self._rapid_poke_times.append(now)
+
         self._pet_squish_impulse = 1.0
         # Playful "duang duang" bounce on ahoge & soft hair swoosh on head pat!
         kick_dir = -1.0 if local_x >= 0 else 1.0
         self._ahoge_vel += kick_dir * random.uniform(75.0, 115.0)
         self._hair_vel += kick_dir * random.uniform(2.2, 3.6)
+
+        # Already hissing: a calm gentle pat (>0.65s pause) soothes her right back into sweet PURR!
+        if self.state == CatState.HISS:
+            if since_last >= 0.65 and (now - self._hiss_entered_at) >= 0.75:
+                self._rapid_poke_times.clear()
+                self.state = CatState.PURR
+                self._purr_duration = 3.2
+                self._state_timer = 0.0
+                self._spawn_heart(local_x, local_y)
+                self._spawn_heart(local_x + 12.0, local_y - 6.0)
+                msg = (
+                    "哼…看在你这么乖巧哄本猫的份上，极其勉强原谅你喵w"
+                    if self.skin == "hakimi"
+                    else "哼…好吧，摸轻一点就原谅你呼噜～"
+                )
+                self.show_bubble(msg, 3.2)
+            else:
+                # Still rapidly poking while hissing -> extend grumpy timer & pop anger mark!
+                self._hiss_timer = max(self._hiss_timer, 4.5)
+                self._spawn_anger(random.uniform(-22.0, 22.0), random.uniform(-28.0, -14.0))
+                msg = (
+                    "嘶——！还敢戳！本极其猫真的要咬人啦喵！"
+                    if self.skin == "hakimi"
+                    else "嘶——！不许再戳啦，本喵真的生气咯！"
+                )
+                self.show_bubble(msg, 2.8)
+            return
 
         # Dismiss break reminder politely on click
         if self.state == CatState.BREAK_REMIND:
@@ -248,6 +343,33 @@ class CatBrain:
                     else "呼噜…摸一下充充电，继续加油哦～"
                 )
                 self.show_bubble(msg, 2.8)
+            return
+
+        # Over-poking Easter Egg: 8+ rapid clicks within 3.2s -> PUFF UP & HISS!
+        if len(self._rapid_poke_times) >= 8:
+            self.state = CatState.HISS
+            self._hiss_timer = 5.6
+            self._hiss_entered_at = now
+            self._state_timer = 0.0
+            self._spawn_anger(22.0, -24.0)
+            self._spawn_anger(-22.0, -18.0)
+            self._ahoge_vel += random.choice([-1.0, 1.0]) * 180.0
+            msg = (
+                random.choice(
+                    [
+                        "嘶——！！哈气警告！再戳本极其猫要吃光你的 Token 啦！",
+                        "嘶——！耳朵都要被戳歪了喵！停一下哄哄我才原谅你！",
+                    ]
+                )
+                if self.skin == "hakimi"
+                else random.choice(
+                    [
+                        "嘶——！！炸毛警告！不许狂戳猫猫头啦！",
+                        "嘶——！亮出小虎牙咯，停一下轻摸才原谅你！",
+                    ]
+                )
+            )
+            self.show_bubble(msg, 4.2)
             return
 
         # Normal mode: 1st click gives a sweet twitch + mini heart; 2+ clicks = full PURR!
@@ -319,6 +441,16 @@ class CatBrain:
     def _update_state_machine(self, dt: float) -> None:
         if self.is_dragging:
             # While carried, stay curious / alert
+            return
+
+        if self.state == CatState.HISS:
+            self._hiss_timer -= dt
+            if random.random() < dt * 0.9:
+                self._spawn_anger(random.uniform(-24.0, 24.0), random.uniform(-28.0, -14.0))
+            if self._hiss_timer <= 0.0:
+                self._rapid_poke_times.clear()
+                self.state = CatState.CURIOUS if self._mouse_near else CatState.DOZE
+                self._state_timer = 0.0
             return
 
         if self.state == CatState.BREAK_REMIND:
@@ -412,8 +544,41 @@ class CatBrain:
     def _update_pose(self, dt: float) -> None:
         p = self.pose
 
-        # Decay pet squish impulse
+        # Decay pet squish, typing bounce, and music beat kick
         self._pet_squish_impulse = max(0.0, self._pet_squish_impulse - dt * 3.4)
+        self._typing_bounce_imp = max(0.0, self._typing_bounce_imp - dt * 5.2)
+        self._music_beat_imp = max(0.0, self._music_beat_imp - dt * 4.8)
+        self._music_note_cd = max(0.0, self._music_note_cd - dt)
+        self._typing_praise_cd = max(0.0, self._typing_praise_cd - dt)
+
+        # Evaluate sustained fast-typing burst for occasional warm encouragement (3-min cooldown!)
+        now_m = time.monotonic()
+        self._typing_times = [t for t in self._typing_times if now_m - t <= 3.0]
+        if len(self._typing_times) >= 12 and self.state not in (CatState.HISS, CatState.STRETCH):
+            self._typing_streak_sec += dt
+            if self._typing_streak_sec >= 6.5 and self._typing_praise_cd <= 0.0 and self._bubble_timer <= 0.0:
+                self._typing_praise_cd = 180.0
+                self._typing_streak_sec = 0.0
+                self._spawn_sparkles(4)
+                msg = (
+                    random.choice(
+                        [
+                            "手速极其极其快喵w！灵感爆棚啦✦",
+                            "哒哒哒～键盘都要敲冒烟了，极其厉害喵！",
+                            "本极其猫在桌角给你打节拍加油w～",
+                        ]
+                    )
+                    if self.skin == "hakimi"
+                    else random.choice(
+                        [
+                            "哒哒哒～敲得好认真，陪你一起肝～",
+                            "哇，手速好快！小黑猫给你打节拍～",
+                        ]
+                    )
+                )
+                self.show_bubble(msg, 3.2)
+        else:
+            self._typing_streak_sec = max(0.0, self._typing_streak_sec - dt * 0.6)
 
         # Breathing cycle (slower when dozing/focusing)
         breath_speed = 1.65 if self.state in (CatState.DOZE, CatState.FOCUS) else 2.2
@@ -517,6 +682,14 @@ class CatBrain:
             target_blush = 0.88
             target_smile = 1.0
             target_purr_vib = 1.0
+        elif self.state == CatState.HISS:
+            target_eye_open = 1.0
+            target_ear_relax = 0.85
+            target_head_tilt = math.sin(self._t * 14.0) * 2.2
+            target_tail_speed = 8.5
+            target_tail_amp = 1.15
+            target_blush = 0.75
+            target_smile = 0.0
         elif self.state == CatState.FOCUS:
             target_eye_open = 0.85
             target_look_x = self._mouse_dx * 0.38 if self._mouse_near else 0.0
@@ -579,25 +752,53 @@ class CatBrain:
                 bounce = math.sin(self._t * 5.2) * 5.5
                 amb_l -= abs(bounce)
                 amb_r += abs(bounce)
+            elif self.state == CatState.HISS:
+                # Sharp defensive angry ear flutter!
+                amb_l -= 7.5 + math.sin(self._t * 22.0) * 3.5
+                amb_r += 7.5 + math.cos(self._t * 22.0) * 3.5
+            elif p.music_groove > 0.15:
+                # Cute alternating ear bob to the BGM beat!
+                g = math.sin(p.music_phase) * 6.5 * p.music_groove
+                amb_l += g
+                amb_r += g
 
             p.left_ear_twitch = _lerp(p.left_ear_twitch, amb_l, s_fast)
             p.right_ear_twitch = _lerp(p.right_ear_twitch, amb_r, s_fast)
+
+        # Smoothly update typing bounce, music groove, and hiss tremble
+        p.typing_bounce = _lerp(p.typing_bounce, self._typing_bounce_imp, dt * 16.0)
+        target_groove = (
+            min(1.0, 0.35 + self._music_level * 1.1)
+            if (self._music_playing and not self.is_dragging and self.state not in (CatState.HISS, CatState.STRETCH))
+            else 0.0
+        )
+        p.music_groove = _lerp(p.music_groove, target_groove, dt * 4.5)
+        p.music_phase += dt * (2.6 + p.music_groove * 2.8)
+        p.music_beat_kick = _lerp(p.music_beat_kick, self._music_beat_imp, dt * 18.0)
+        p.hiss_tremble = _lerp(p.hiss_tremble, 1.0 if self.state == CatState.HISS else 0.0, s_fast)
+
+        # Speed up tail slightly when grooving to music
+        if p.music_groove > 0.15 and self.state in (CatState.DOZE, CatState.FOCUS, CatState.CURIOUS):
+            target_tail_speed = max(target_tail_speed, 2.8 + p.music_groove * 1.8)
+            target_tail_amp = max(target_tail_amp, 0.45 + p.music_groove * 0.35)
 
         p.tail_phase += dt * target_tail_speed
         p.tail_amp = _lerp(p.tail_amp, target_tail_amp, s_slow)
         p.tail_lift = _lerp(p.tail_lift, target_tail_lift, s_med)
 
         # --- Secondary Motion Spring-Damper Physics (Hair, Ahoge, Tail) ---
-        # Gentle ambient breeze + head-turn inertia + state sway
+        # Gentle ambient breeze + head-turn inertia + music groove + state sway
         breeze = math.sin(self._t * 1.15) * 0.22 + math.sin(self._t * 2.35 + 0.8) * 0.10
         gaze_delta = (p.look_x - self._prev_look_x) / max(0.016, dt)
         self._prev_look_x = p.look_x
 
-        hair_target = breeze - p.look_x * 0.18
+        hair_target = breeze - p.look_x * 0.18 + math.sin(p.music_phase) * 0.34 * p.music_groove
         if self.state == CatState.PURR:
             hair_target += math.sin(self._t * 3.6) * 0.28
         elif self.state == CatState.BREAK_REMIND:
             hair_target += math.sin(self._t * 5.2) * 0.35
+        elif self.state == CatState.HISS:
+            hair_target += math.sin(self._t * 18.0) * 0.45
 
         # 2nd-order damped spring for flowing hair sway
         self._hair_vel += (-gaze_delta * 0.12) * dt
@@ -606,11 +807,13 @@ class CatBrain:
         p.hair_sway = _clamp(p.hair_sway + self._hair_vel * dt, -1.25, 1.25)
 
         # Livelier spring for curly ahoge ("duang duang" bounce!)
-        ahoge_target = breeze * 14.0 - p.head_tilt * 0.55
+        ahoge_target = breeze * 14.0 - p.head_tilt * 0.55 + math.sin(p.music_phase) * 8.5 * p.music_groove
         if self.state == CatState.PURR:
             ahoge_target += math.sin(self._t * 5.4) * 5.0
         elif self.state == CatState.BREAK_REMIND:
             ahoge_target += math.sin(self._t * 5.2) * 7.5
+        elif self.state == CatState.HISS:
+            ahoge_target += math.sin(self._t * 24.0) * 9.0
         self._ahoge_vel += (-gaze_delta * 1.6) * dt
         ahoge_acc = (ahoge_target - p.ahoge_angle) * 42.0 - self._ahoge_vel * 4.4
         self._ahoge_vel += ahoge_acc * dt
@@ -681,6 +884,20 @@ class CatBrain:
             )
         )
 
+    def _spawn_anger(self, x: float, y: float) -> None:
+        self.particles.append(
+            Particle(
+                kind="anger",
+                x=x,
+                y=y,
+                vx=random.uniform(-5.0, 5.0),
+                vy=random.uniform(-14.0, -8.0),
+                lifetime=random.uniform(0.95, 1.35),
+                size=random.uniform(0.9, 1.2),
+                wobble_phase=random.uniform(0, math.tau),
+            )
+        )
+
     def _spawn_sparkles(self, count: int) -> None:
         for _ in range(count):
             self.particles.append(
@@ -707,10 +924,13 @@ class CatBrain:
             or self._ambient_ear_active > 0.0
             or abs(self._hair_vel) > 0.08
             or abs(self._ahoge_vel) > 1.5
+            or self.pose.music_groove > 0.10
+            or self.pose.typing_bounce > 0.05
             or self.state
             in (
                 CatState.CURIOUS,
                 CatState.PURR,
+                CatState.HISS,
                 CatState.STRETCH,
                 CatState.EAR_TWITCH,
                 CatState.BREAK_REMIND,

@@ -50,7 +50,7 @@ SPRITE_LOGICAL_W = 200.0
 SPRITE_LOGICAL_H = 165.0
 SPRITE_PERCH_LOCAL_Y = 143.0  # 286 * 0.5
 
-POSE_KEYS = ("doze", "curious", "purr", "focus", "stretch", "break")
+POSE_KEYS = ("doze", "curious", "purr", "hiss", "focus", "stretch", "break")
 
 
 def _c(hex_str: str, alpha: int = 255) -> QColor:
@@ -235,6 +235,8 @@ class CatRenderer:
             return "curious"
         if state == CatState.PURR:
             return "purr"
+        if state == CatState.HISS:
+            return "hiss"
         if state == CatState.FOCUS:
             return "focus"
         if state == CatState.STRETCH:
@@ -298,6 +300,12 @@ class CatRenderer:
             rot_deg = math.sin(pose.time * 3.6) * 2.4
             dx = math.sin(pose.time * 42.0) * 0.8 * pose.purr_vib
             dy = math.cos(pose.time * 37.0) * 0.5 * pose.purr_vib
+        elif state == CatState.HISS:
+            # Bristling puffed-up tremble!
+            dx = math.sin(pose.time * 58.0) * 1.25 * pose.hiss_tremble
+            dy = math.cos(pose.time * 51.0) * 0.55 * pose.hiss_tremble
+            sy += 0.025 * pose.hiss_tremble
+            rot_deg = math.sin(pose.time * 18.0) * 1.6 * pose.hiss_tremble
         elif state == CatState.EAR_TWITCH:
             twitch_imp = (pose.left_ear_twitch + pose.right_ear_twitch) / 18.0
             rot_deg = twitch_imp * 1.4
@@ -307,6 +315,18 @@ class CatRenderer:
         elif state == CatState.BREAK_REMIND:
             rot_deg = math.sin(pose.time * 5.2) * 3.6
             dy = -abs(math.sin(pose.time * 5.2)) * 2.4
+
+        # Subtle additive overlays: typing rhythm bounce + BGM music groove sway!
+        if not is_dragging and state != CatState.HISS:
+            if pose.typing_bounce > 0.02:
+                sy += pose.typing_bounce * 0.022
+                sx -= pose.typing_bounce * 0.010
+                rot_deg += math.sin(pose.time * 15.0) * 1.5 * pose.typing_bounce
+            if pose.music_groove > 0.04:
+                rot_deg += math.sin(pose.music_phase) * 3.6 * pose.music_groove
+                dy -= pose.music_beat_kick * 2.6
+                sy += pose.music_beat_kick * 0.028
+                sx -= pose.music_beat_kick * 0.014
 
         # Draw articulated sprite(s) anchored cleanly on PERCH_Y
         painter.save()
@@ -627,6 +647,29 @@ class CatRenderer:
                 painter.setPen(col)
                 painter.drawText(QPointF(px, py), "♪")
                 painter.restore()
+
+            elif pt.kind == "anger":
+                s = 7.2 * pt.size * (0.85 + 0.25 * math.sin(u * math.pi))
+                self._draw_anger_mark(painter, px, py, s, alpha_i)
+
+    def _draw_anger_mark(
+        self, painter: QPainter, cx: float, cy: float, size: float, alpha_i: int
+    ) -> None:
+        """Draw a cute hand-drawn anime cross-vein anger mark (💢)."""
+        painter.save()
+        painter.translate(cx, cy)
+        g = size * 0.28
+        r = size * 0.85
+        # Soft dark outline + bright coral-red fill curves
+        for pen_col, pen_w in ((_c("#4A192A", int(alpha_i * 0.85)), 3.6), (_c("#FF526B", alpha_i), 2.0)):
+            painter.setPen(_make_pen(pen_col, pen_w))
+            painter.setBrush(Qt.NoBrush)
+            for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                p = QPainterPath()
+                p.moveTo(sx * r, sy * g)
+                p.quadTo(sx * g, sy * g, sx * g, sy * r)
+                painter.drawPath(p)
+        painter.restore()
 
     def _draw_four_point_star(
         self,

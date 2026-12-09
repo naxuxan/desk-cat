@@ -35,6 +35,7 @@ from PyQt5.QtWidgets import (
 
 from cat_renderer import BASE_HEIGHT, BASE_WIDTH, HEAD_CENTER, PERCH_Y, CatRenderer
 from cat_state import CatBrain
+from sensors import SystemAudioPeakSensor, TypingRhythmSensor
 from window_snap import (
     get_active_browser_perch,
     get_taskbar_perch_pos,
@@ -144,6 +145,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "sound_enabled": True,
     "follow_browser": False,
     "always_on_top": True,
+    "typing_rhythm": True,
+    "music_groove": True,
     "pos_x": None,
     "pos_y": None,
 }
@@ -186,9 +189,13 @@ class DeskCatWidget(QWidget):
         self.sound_enabled: bool = bool(self.cfg.get("sound_enabled", True))
         self.follow_browser: bool = bool(self.cfg.get("follow_browser", False))
         self.always_on_top: bool = bool(self.cfg.get("always_on_top", True))
+        self.typing_rhythm: bool = bool(self.cfg.get("typing_rhythm", True))
+        self.music_groove: bool = bool(self.cfg.get("music_groove", True))
 
         self.brain = CatBrain(skin=self.skin)
         self.renderer = CatRenderer()
+        self.typing_sensor = TypingRhythmSensor()
+        self.audio_sensor = SystemAudioPeakSensor()
 
         # Interaction state
         self._press_global: Optional[QPoint] = None
@@ -275,6 +282,8 @@ class DeskCatWidget(QWidget):
                 "sound_enabled": self.sound_enabled,
                 "follow_browser": self.follow_browser,
                 "always_on_top": self.always_on_top,
+                "typing_rhythm": self.typing_rhythm,
+                "music_groove": self.music_groove,
                 "pos_x": self.x(),
                 "pos_y": self.y(),
             }
@@ -388,7 +397,17 @@ class DeskCatWidget(QWidget):
         act_follow.triggered.connect(self._toggle_follow_browser)
         dock_menu.addAction(act_follow)
 
-        # 5. Sound & Always-on-top toggles
+        # 5. Interactive rhythm & sound toggles
+        act_typing = QAction("⌨️ 打字陪写律动", menu, checkable=True)
+        act_typing.setChecked(self.typing_rhythm)
+        act_typing.triggered.connect(self._toggle_typing_rhythm)
+        menu.addAction(act_typing)
+
+        act_music = QAction("🎵 听歌跟随摇摆", menu, checkable=True)
+        act_music.setChecked(self.music_groove)
+        act_music.triggered.connect(self._toggle_music_groove)
+        menu.addAction(act_music)
+
         act_sound = QAction("🔔 到点轻柔提示音", menu, checkable=True)
         act_sound.setChecked(self.sound_enabled)
         act_sound.triggered.connect(self._toggle_sound)
@@ -450,6 +469,24 @@ class DeskCatWidget(QWidget):
             self.brain.show_bubble("已切换回自由停靠 + 边缘磁吸模式～", 2.8)
         self._rebuild_tray_menu()
 
+    def _toggle_typing_rhythm(self, checked: bool) -> None:
+        self.typing_rhythm = checked
+        self._persist_state()
+        self.brain.show_bubble(
+            "开启打字陪写律动啦，你敲代码我给你打节拍喵～" if checked else "已关闭打字律动，安静打盹～",
+            2.6,
+        )
+        self._rebuild_tray_menu()
+
+    def _toggle_music_groove(self, checked: bool) -> None:
+        self.music_groove = checked
+        self._persist_state()
+        self.brain.show_bubble(
+            "开启听歌摇摆啦，放 BGM 我就跟着晃耳朵喵♪" if checked else "已关闭听歌摇摆，安静打盹～",
+            2.6,
+        )
+        self._rebuild_tray_menu()
+
     def _toggle_sound(self, checked: bool) -> None:
         self.sound_enabled = checked
         self._persist_state()
@@ -476,6 +513,7 @@ class DeskCatWidget(QWidget):
 
     def _quit_app(self) -> None:
         self._persist_state()
+        self.audio_sensor.close()
         self.tray.hide()
         QApplication.quit()
 
@@ -591,6 +629,18 @@ class DeskCatWidget(QWidget):
 
         self.brain.on_mouse_relative(rel_x / 95.0, rel_y / 85.0, is_near)
         self._hovering_cat = (-85.0 <= rel_x <= 85.0) and (-68.0 <= rel_y <= 82.0)
+
+        # Sample lightweight typing rhythm & Windows audio peak sensors
+        if self.typing_rhythm:
+            presses = self.typing_sensor.poll_new_presses()
+            if presses > 0:
+                self.brain.on_typing_beat(presses)
+
+        if self.music_groove:
+            level, is_playing, beat_hit = self.audio_sensor.sample(dt)
+            self.brain.on_audio_sample(level, is_playing, beat_hit)
+        else:
+            self.brain.on_audio_sample(0.0, False, False)
 
         # Advance simulation
         self.brain.update(dt)
