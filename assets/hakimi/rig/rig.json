@@ -24,8 +24,9 @@
     },
     "hair_back": {
       "file": "doze_hair_back.png",
-      "y_min": 148,
-      "y_max": 324
+      "y_min": 134,
+      "y_max": 324,
+      "wave_start": 164
     },
     "perch_y_src": 261.0
   },
@@ -94,8 +95,9 @@
     },
     "hair_back": {
       "file": "curious_hair_back.png",
-      "y_min": 148,
-      "y_max": 288
+      "y_min": 134,
+      "y_max": 288,
+      "wave_start": 164
     },
     "perch_y_src": 284.0
   },
@@ -124,8 +126,9 @@
     },
     "hair_back": {
       "file": "purr_hair_back.png",
-      "y_min": 148,
-      "y_max": 280
+      "y_min": 134,
+      "y_max": 280,
+      "wave_start": 164
     },
     "perch_y_src": 272.0
   },
@@ -194,8 +197,9 @@
     },
     "hair_back": {
       "file": "focus_hair_back.png",
-      "y_min": 148,
-      "y_max": 282
+      "y_min": 134,
+      "y_max": 282,
+      "wave_start": 164
     },
     "perch_y_src": 274.0
   },
@@ -224,8 +228,9 @@
     },
     "hair_back": {
       "file": "stretch_hair_back.png",
-      "y_min": 122,
-      "y_max": 290
+      "y_min": 108,
+      "y_max": 290,
+      "wave_start": 138
     },
     "perch_y_src": 282.0
   },
@@ -294,8 +299,9 @@
     },
     "hair_back": {
       "file": "break_hair_back.png",
-      "y_min": 144,
-      "y_max": 288
+      "y_min": 130,
+      "y_max": 288,
+      "wave_start": 160
     },
     "perch_y_src": 282.0
   }

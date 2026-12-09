@@ -89,6 +89,7 @@ class RigPoseLayers:
     hair_back: Optional[QPixmap] = None
     hair_y_min: float = 140.0
     hair_y_max: float = 290.0
+    hair_wave_start: float = 164.0
     tail: Optional[QPixmap] = None
     tail_pivot: Tuple[float, float] = (0.0, 0.0)
     perch_y_src: float = 286.0
@@ -172,6 +173,9 @@ class CatRenderer:
                                 layer.hair_back = hpm
                                 layer.hair_y_min = float(meta["hair_back"].get("y_min", 140.0))
                                 layer.hair_y_max = float(meta["hair_back"].get("y_max", 290.0))
+                                layer.hair_wave_start = float(
+                                    meta["hair_back"].get("wave_start", layer.hair_y_min + 28.0)
+                                )
                         if "tail" in meta:
                             tpm = QPixmap(str(rig_dir / meta["tail"]["file"]))
                             if not tpm.isNull():
@@ -378,16 +382,15 @@ class CatRenderer:
         painter.scale(scale_x, scale_y)
 
         # 0. Flowing back-hair wind-wave deformer (Hakimi) drawn BEHIND body/sleeves!
-        # Top weld zone (y0..y0+16) stays strictly dx=0.0 so ZERO horizontal seam ever appears at eyebrow level!
+        # Static upward overlap + weld zone (y_min..wave_start) stays strictly dx=0.0 so ZERO alpha crack appears!
         if rig.hair_back is not None:
             y0 = rig.hair_y_min
             y1 = rig.hair_y_max
-            weld_h = min(16.0, max(0.0, (y1 - y0) * 0.14))
-            if weld_h > 0.5:
-                weld_r = QRectF(0.0, y0, SRC_W, weld_h + 1.0)
+            wave_y0 = min(y1 - 8.0, max(y0, rig.hair_wave_start))
+            if wave_y0 > y0:
+                weld_r = QRectF(0.0, y0, SRC_W, (wave_y0 - y0) + 2.0)
                 painter.drawPixmap(weld_r, rig.hair_back, weld_r)
 
-            wave_y0 = y0 + weld_h
             strips = 16
             sh = max(1.0, (y1 - wave_y0) / strips)
             sway_px = pose.hair_sway * 7.2
@@ -397,8 +400,8 @@ class CatRenderer:
                 t = i / float(strips)  # starts at exact 0.0 -> quadratic ease-in with zero slope!
                 wind = math.sin(t * 3.4 - t_now * 2.5) * 3.2 + math.sin(t * 5.8 - t_now * 4.1) * 0.9
                 dx = max(-9.5, min(9.5, (t * t) * (wind + sway_px)))
-                src_r = QRectF(0.0, sy, SRC_W, sh + 1.0)
-                dst_r = QRectF(dx, sy, SRC_W, sh + 1.0)
+                src_r = QRectF(0.0, sy, SRC_W, sh + 1.8)
+                dst_r = QRectF(dx, sy, SRC_W, sh + 1.8)
                 painter.drawPixmap(dst_r, rig.hair_back, src_r)
 
         # 0b. Articulated fluffy tail (Black Cat) drawn BEHIND body!
