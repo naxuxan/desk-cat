@@ -50,7 +50,7 @@ SPRITE_LOGICAL_W = 200.0
 SPRITE_LOGICAL_H = 165.0
 SPRITE_PERCH_LOCAL_Y = 143.0  # 286 * 0.5
 
-POSE_KEYS = ("doze", "curious", "purr", "hiss", "focus", "stretch", "break")
+POSE_KEYS = ("idle", "doze", "curious", "purr", "hiss", "focus", "stretch", "break")
 
 
 def _c(hex_str: str, alpha: int = 255) -> QColor:
@@ -223,16 +223,17 @@ class CatRenderer:
     def get_tray_pixmap(self, skin: str) -> Optional[QPixmap]:
         """Return a crisp avatar pixmap for the Windows system tray icon."""
         skin_map = self._flat_sprites.get(skin) or {}
-        return skin_map.get("curious") or skin_map.get("doze")
+        return skin_map.get("idle") or skin_map.get("curious") or skin_map.get("doze")
 
     @staticmethod
-    def _state_to_pose_key(state: CatState, is_dragging: bool = False) -> str:
+    def _state_to_pose_key(state: CatState, is_dragging: bool = False, skin: str = "hakimi") -> str:
         if is_dragging:
             return "curious"
+        if state in (CatState.AWAKE, CatState.CURIOUS):
+            # Gemini-nyan props her chin on both hands while awake; Black Cat sits awake attentively!
+            return "idle" if skin == "hakimi" else "curious"
         if state in (CatState.DOZE, CatState.EAR_TWITCH):
             return "doze"
-        if state == CatState.CURIOUS:
-            return "curious"
         if state == CatState.PURR:
             return "purr"
         if state == CatState.HISS:
@@ -243,7 +244,7 @@ class CatRenderer:
             return "stretch"
         if state == CatState.BREAK_REMIND:
             return "break"
-        return "doze"
+        return "idle" if skin == "hakimi" else "doze"
 
     def render(
         self,
@@ -267,7 +268,7 @@ class CatRenderer:
         # Update cross-fade between poses
         dt = max(0.0, min(0.1, pose.time - self._last_pose_time))
         self._last_pose_time = pose.time
-        target_key = self._state_to_pose_key(state, is_dragging)
+        target_key = self._state_to_pose_key(state, is_dragging, skin=skin)
         if target_key != self._current_key:
             self._prev_key = self._current_key
             self._current_key = target_key
@@ -279,7 +280,7 @@ class CatRenderer:
         self._draw_shadow(painter, pose, is_hakimi)
 
         # 2. Compute live tween transform anchored at bottom-center (CAT_CENTER_X, PERCH_Y)
-        breath_amp = 0.018 if state in (CatState.DOZE, CatState.FOCUS) else 0.024
+        breath_amp = 0.018 if state in (CatState.DOZE, CatState.FOCUS, CatState.AWAKE) else 0.024
         sx = 1.0 - pose.breath * (breath_amp * 0.45) + pose.squash * 0.14
         sy = 1.0 + pose.breath * breath_amp - pose.squash * 0.12
 
@@ -289,6 +290,9 @@ class CatRenderer:
 
         if is_dragging:
             rot_deg = math.sin(pose.time * 7.5) * 4.5
+        elif state == CatState.AWAKE:
+            rot_deg = pose.look_x * 1.6
+            dx = pose.look_x * 1.0
         elif state == CatState.CURIOUS:
             rot_deg = pose.look_x * 3.4
             dx = pose.look_x * 2.2

@@ -36,7 +36,11 @@ from PyQt5.QtWidgets import (
 
 from cat_renderer import BASE_HEIGHT, BASE_WIDTH, HEAD_CENTER, PERCH_Y, CatRenderer
 from cat_state import CatBrain
-from sensors import SystemAudioPeakSensor, TypingRhythmSensor
+from sensors import (
+    SystemAudioPeakSensor,
+    TypingRhythmSensor,
+    get_system_io_idle_seconds,
+)
 from window_snap import (
     get_active_browser_perch,
     get_taskbar_perch_pos,
@@ -839,14 +843,18 @@ class DeskCatWidget(QWidget):
         self.brain.on_mouse_relative(rel_x / 95.0, rel_y / 85.0, is_near)
         self._hovering_cat = (-85.0 <= rel_x <= 85.0) and (-68.0 <= rel_y <= 82.0)
 
-        # Sample lightweight typing rhythm & Windows audio peak sensors
+        # Sample lightweight typing rhythm, global I/O idle time & Windows audio peak sensors
         if self.typing_rhythm:
             presses = self.typing_sensor.poll_new_presses()
             if presses > 0:
                 self.brain.on_typing_beat(presses)
 
+        level, is_playing, beat_hit = self.audio_sensor.sample(dt)
+        io_idle_sec = get_system_io_idle_seconds()
+        # Smart sleep: only doze off when BOTH no audio playing AND no mouse/keyboard I/O!
+        self.brain.on_activity_status(io_idle_sec, is_playing)
+
         if self.music_groove:
-            level, is_playing, beat_hit = self.audio_sensor.sample(dt)
             self.brain.on_audio_sample(level, is_playing, beat_hit)
         else:
             self.brain.on_audio_sample(0.0, False, False)

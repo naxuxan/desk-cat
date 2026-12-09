@@ -28,6 +28,30 @@ _TYPING_VKS: Tuple[int, ...] = (
 )
 
 
+class _LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", ctypes.c_uint),
+        ("dwTime", ctypes.c_uint),
+    ]
+
+
+def get_system_io_idle_seconds() -> float:
+    """Return seconds elapsed since the last global mouse or keyboard input on Windows.
+
+    Uses Win32 GetLastInputInfo (zero hooks, zero input content inspection).
+    """
+    try:
+        lii = _LASTINPUTINFO()
+        lii.cbSize = ctypes.sizeof(_LASTINPUTINFO)
+        if not _user32.GetLastInputInfo(ctypes.byref(lii)):
+            return 0.0
+        now_ms = ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
+        elapsed_ms = (now_ms - lii.dwTime) & 0xFFFFFFFF
+        return elapsed_ms / 1000.0
+    except Exception:
+        return 0.0
+
+
 class TypingRhythmSensor:
     """Counts anonymous keystroke transitions without hooking the OS input queue."""
 

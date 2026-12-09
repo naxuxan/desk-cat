@@ -11,7 +11,8 @@ from typing import List, Tuple
 
 
 class CatState(Enum):
-    DOZE = auto()
+    AWAKE = auto()  # Default active companion (Hakimi: chin-prop idle, Black Cat: awake)
+    DOZE = auto()  # Sleeping peacefully ONLY when no audio playing & no I/O input
     EAR_TWITCH = auto()
     STRETCH = auto()
     CURIOUS = auto()
@@ -105,12 +106,17 @@ class CatBrain:
 
     def __init__(self, skin: str = "hakimi") -> None:
         self.skin: str = skin
-        self.state: CatState = CatState.DOZE
+        self.state: CatState = CatState.AWAKE
         self.pose: AnimPose = AnimPose()
         self.particles: List[Particle] = []
 
         self._t: float = 0.0
         self._state_timer: float = 0.0
+
+        # Activity-aware sleep tracking (sleep ONLY when no audio AND no I/O for >= sleep_idle_sec)
+        self.sleep_idle_sec: float = 45.0
+        self._io_idle_sec: float = 0.0
+        self._audio_active_any: bool = False
 
         # Idle micro-action schedulers
         self._next_twitch_in: float = random.uniform(4.0, 9.0)
@@ -203,10 +209,10 @@ class CatBrain:
         self.focus_remaining_sec = 0.0
         self._break_timer = 0.0
         if self.state in (CatState.FOCUS, CatState.BREAK_REMIND):
-            self.state = CatState.DOZE
+            self.state = CatState.DOZE if self._should_sleep() else CatState.AWAKE
             self._state_timer = 0.0
         if was_active and not silent:
-            self.show_bubble("好呀，先收起小眼镜继续打盹～", 2.6)
+            self.show_bubble("好呀，先收起小眼镜继续陪你～", 2.6)
 
     def consume_focus_finished_event(self) -> bool:
         """Returns True once when a focus timer finishes (used to trigger chime)."""
@@ -317,6 +323,19 @@ class CatBrain:
             return
         self.state = CatState.STRETCH
         self._state_timer = 0.0
+
+    def on_activity_status(self, io_idle_sec: float, audio_playing: bool) -> None:
+        """Feed global mouse/keyboard idle time & audio playback state for smart sleep."""
+        self._io_idle_sec = max(0.0, io_idle_sec)
+        self._audio_active_any = bool(audio_playing)
+
+    def _should_sleep(self) -> bool:
+        """True ONLY when there is NO audio playing AND NO keyboard/mouse I/O recently."""
+        return (not self._audio_active_any) and (self._io_idle_sec >= self.sleep_idle_sec)
+
+    def _has_fresh_activity(self) -> bool:
+        """True when audio starts playing or user touches keyboard/mouse."""
+        return self._audio_active_any or (self._io_idle_sec < 2.0)
 
     def on_mouse_relative(self, dx: float, dy: float, is_near: bool) -> None:
         """Update cursor vector relative to cat's head center (normalized -1..1)."""
@@ -550,7 +569,7 @@ class CatBrain:
                 self._spawn_anger(random.uniform(-24.0, 24.0), random.uniform(-28.0, -14.0))
             if self._hiss_timer <= 0.0:
                 self._rapid_poke_times.clear()
-                self.state = CatState.CURIOUS if self._mouse_near else CatState.DOZE
+                self.state = CatState.CURIOUS if self._mouse_near else (CatState.DOZE if self._should_sleep() else CatState.AWAKE)
                 self._state_timer = 0.0
             return
 
@@ -559,7 +578,7 @@ class CatBrain:
             if random.random() < dt * 1.4:
                 self._spawn_sparkles(1)
             if self._break_timer <= 0.0:
-                self.state = CatState.DOZE
+                self.state = CatState.DOZE if self._should_sleep() else CatState.AWAKE
                 self._state_timer = 0.0
             return
 
@@ -584,13 +603,13 @@ class CatBrain:
                 if random.random() < 0.35:
                     self._spawn_note(random.uniform(-20, 20), -20)
             if self._state_timer >= self._purr_duration:
-                self.state = CatState.CURIOUS if self._mouse_near else CatState.DOZE
+                self.state = CatState.CURIOUS if self._mouse_near else (CatState.DOZE if self._should_sleep() else CatState.AWAKE)
                 self._state_timer = 0.0
             return
 
         if self.state == CatState.STRETCH:
             if self._state_timer >= 2.7:
-                self.state = CatState.DOZE
+                self.state = CatState.DOZE if self._should_sleep() else CatState.AWAKE
                 self._state_timer = 0.0
                 self._next_stretch_in = random.uniform(42.0, 82.0)
             return
@@ -598,6 +617,9 @@ class CatBrain:
         if self.state == CatState.EAR_TWITCH:
             if self._mouse_near:
                 self.state = CatState.CURIOUS
+                self._state_timer = 0.0
+            elif self._has_fresh_activity():
+                self.state = CatState.AWAKE
                 self._state_timer = 0.0
             elif self._state_timer >= 0.65:
                 self.state = CatState.DOZE
@@ -609,16 +631,33 @@ class CatBrain:
                 self._mouse_leave_timer = 0.0
             else:
                 self._mouse_leave_timer += dt
-                if self._mouse_leave_timer >= 1.55:
-                    self.state = CatState.DOZE
+                if self._mouse_leave_timer >= 1.4:
+                    self.state = CatState.DOZE if self._should_sleep() else CatState.AWAKE
                     self._state_timer = 0.0
             return
 
-        # CatState.DOZE
+        if self.state == CatState.AWAKE:
+            if self._mouse_near:
+                self.state = CatState.CURIOUS
+                self._state_timer = 0.0
+                self._mouse_leave_timer = 0.0
+                return
+            # Only fall asleep when BOTH no audio playing AND no I/O input for sleep_idle_sec!
+            if self._should_sleep():
+                self.state = CatState.DOZE
+                self._state_timer = 0.0
+                return
+            return
+
+        # CatState.DOZE (quiet + no I/O sleep mode)
         if self._mouse_near:
             self.state = CatState.CURIOUS
             self._state_timer = 0.0
             self._mouse_leave_timer = 0.0
+            return
+        if self._has_fresh_activity():
+            self.state = CatState.AWAKE
+            self._state_timer = 0.0
             return
 
         # Floating Zzz particles
@@ -730,6 +769,17 @@ class CatBrain:
             target_tail_speed = 4.5
             target_tail_amp = 0.75
             target_blush = 0.45
+        elif self.state == CatState.AWAKE:
+            target_eye_open = 1.0
+            # Soft ambient eye gaze toward where user is working on screen!
+            target_look_x = self._mouse_dx * 0.62
+            target_look_y = self._mouse_dy * 0.45
+            target_head_tilt = self._mouse_dx * 2.2
+            target_head_nod = p.breath * 0.8
+            target_tail_speed = 1.7
+            target_tail_amp = 0.38
+            target_blush = 0.35
+            target_smile = 0.55
         elif self.state == CatState.DOZE:
             target_eye_open = 0.0
             target_tail_speed = 1.05
@@ -879,7 +929,7 @@ class CatBrain:
         p.hiss_tremble = _lerp(p.hiss_tremble, 1.0 if self.state == CatState.HISS else 0.0, s_fast)
 
         # Speed up tail slightly when grooving to music
-        if p.music_groove > 0.15 and self.state in (CatState.DOZE, CatState.FOCUS, CatState.CURIOUS):
+        if self.state in (CatState.DOZE, CatState.FOCUS, CatState.AWAKE) and p.music_groove > 0.15:
             target_tail_speed = max(target_tail_speed, 2.8 + p.music_groove * 1.8)
             target_tail_amp = max(target_tail_amp, 0.45 + p.music_groove * 0.35)
 
