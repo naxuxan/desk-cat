@@ -304,5 +304,36 @@
       "wave_start": 160
     },
     "perch_y_src": 282.0
+  },
+  "hiss": {
+    "body": "hiss_body.png",
+    "ear_l": {
+      "file": "hiss_ear_l.png",
+      "pivot": [
+        132,
+        96
+      ]
+    },
+    "ear_r": {
+      "file": "hiss_ear_r.png",
+      "pivot": [
+        244,
+        90
+      ]
+    },
+    "ahoge": {
+      "file": "hiss_ahoge.png",
+      "pivot": [
+        175,
+        60
+      ]
+    },
+    "hair_back": {
+      "file": "hiss_hair_back.png",
+      "y_min": 134,
+      "y_max": 280,
+      "wave_start": 164
+    },
+    "perch_y_src": 272.0
   }
 }

@@ -262,5 +262,30 @@
         204
       ]
     }
+  },
+  "hiss": {
+    "body": "hiss_body.png",
+    "ear_l": {
+      "file": "hiss_ear_l.png",
+      "pivot": [
+        102,
+        156
+      ]
+    },
+    "ear_r": {
+      "file": "hiss_ear_r.png",
+      "pivot": [
+        198,
+        158
+      ]
+    },
+    "tail": {
+      "file": "hiss_tail.png",
+      "pivot": [
+        296,
+        186
+      ]
+    },
+    "perch_y_src": 282.0
   }
 }
