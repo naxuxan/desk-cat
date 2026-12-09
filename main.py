@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import io
 import json
 import math
@@ -91,10 +92,36 @@ def _build_musicbox_chime_wav() -> bytes:
 
 
 _CHIME_WAV: Optional[bytes] = None
+_SOFT_DING_WAV: Optional[bytes] = None
+
+
+def _build_soft_ding_wav() -> bytes:
+    """Synthesize a single whisper-soft high music-box bell note (E5) for hourly/water cues."""
+    sample_rate = 22050
+    dur = 0.85
+    n_samples = int(sample_rate * dur)
+    freq = 659.25  # E5
+    pcm = bytearray()
+    for i in range(n_samples):
+        t = i / sample_rate
+        env = min(1.0, t / 0.012) * math.exp(-t * 5.2)
+        val = (
+            math.sin(math.tau * freq * t) * 0.78
+            + math.sin(math.tau * freq * 2.0 * t) * 0.18 * math.exp(-t * 9.0)
+        ) * env * 0.17
+        pcm.extend(struct.pack("<h", int(max(-0.95, min(0.95, val)) * 32767)))
+
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(bytes(pcm))
+    return out.getvalue()
 
 
 def play_gentle_chime() -> None:
-    """Play soft async chime without blocking UI or requiring audio files."""
+    """Play soft async 3-note chime when a focus session finishes."""
     global _CHIME_WAV
     try:
         import winsound
@@ -102,6 +129,19 @@ def play_gentle_chime() -> None:
         if _CHIME_WAV is None:
             _CHIME_WAV = _build_musicbox_chime_wav()
         winsound.PlaySound(_CHIME_WAV, winsound.SND_MEMORY | winsound.SND_ASYNC)
+    except Exception:
+        pass
+
+
+def play_soft_ding() -> None:
+    """Play a whisper-soft single music-box bell for hourly greeting / water reminder."""
+    global _SOFT_DING_WAV
+    try:
+        import winsound
+
+        if _SOFT_DING_WAV is None:
+            _SOFT_DING_WAV = _build_soft_ding_wav()
+        winsound.PlaySound(_SOFT_DING_WAV, winsound.SND_MEMORY | winsound.SND_ASYNC)
     except Exception:
         pass
 
@@ -139,6 +179,17 @@ def make_tray_icon(skin: str, renderer: Optional[CatRenderer] = None) -> QIcon:
 # ----------------------------------------------------------------------
 # Configuration Persistence
 # ----------------------------------------------------------------------
+DEFAULT_STATS: Dict[str, Any] = {
+    "fish_count": 3,
+    "total_fed": 0,
+    "total_pets": 0,
+    "total_focus_sessions": 0,
+    "total_focus_minutes": 0,
+    "today_date": "",
+    "today_focus_sessions": 0,
+    "today_focus_minutes": 0,
+}
+
 DEFAULT_CONFIG: Dict[str, Any] = {
     "skin": "hakimi",  # "hakimi" or "black_cat"
     "scale": 1.0,
@@ -147,18 +198,47 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "always_on_top": True,
     "typing_rhythm": True,
     "music_groove": True,
+    "hourly_chime": True,
+    "water_reminder": False,
     "pos_x": None,
     "pos_y": None,
+    "stats": dict(DEFAULT_STATS),
 }
+
+
+def compute_affinity(stats: Dict[str, Any]) -> tuple[int, str, int]:
+    """Return (level_1_to_5, title_str, score) from local companion stats."""
+    score = (
+        int(stats.get("total_fed", 0)) * 5
+        + int(stats.get("total_focus_sessions", 0)) * 8
+        + int(stats.get("total_pets", 0)) // 3
+    )
+    tiers = [
+        (300, 5, "Lv.5 永恒四芒星贴贴挚友"),
+        (150, 4, "Lv.4 极其极其信赖的灵魂猫友"),
+        (70, 3, "Lv.3 心有灵犀的专注搭档"),
+        (25, 2, "Lv.2 桌角常驻呼噜伙伴"),
+        (0, 1, "Lv.1 初次相遇的小搭子"),
+    ]
+    for thresh, lv, title in tiers:
+        if score >= thresh:
+            return lv, title, score
+    return 1, "Lv.1 初次相遇的小搭子", score
 
 
 def load_config() -> Dict[str, Any]:
     cfg = dict(DEFAULT_CONFIG)
+    cfg["stats"] = dict(DEFAULT_STATS)
     try:
         if CONFIG_PATH.exists():
             data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
             if isinstance(data, dict):
+                saved_stats = data.get("stats")
                 cfg.update(data)
+                merged_stats = dict(DEFAULT_STATS)
+                if isinstance(saved_stats, dict):
+                    merged_stats.update(saved_stats)
+                cfg["stats"] = merged_stats
     except Exception:
         pass
     return cfg
@@ -191,11 +271,22 @@ class DeskCatWidget(QWidget):
         self.always_on_top: bool = bool(self.cfg.get("always_on_top", True))
         self.typing_rhythm: bool = bool(self.cfg.get("typing_rhythm", True))
         self.music_groove: bool = bool(self.cfg.get("music_groove", True))
+        self.hourly_chime: bool = bool(self.cfg.get("hourly_chime", True))
+        self.water_reminder: bool = bool(self.cfg.get("water_reminder", False))
+        self.stats: Dict[str, Any] = dict(self.cfg.get("stats") or DEFAULT_STATS)
 
         self.brain = CatBrain(skin=self.skin)
         self.renderer = CatRenderer()
         self.typing_sensor = TypingRhythmSensor()
         self.audio_sensor = SystemAudioPeakSensor()
+
+        # Hourly chime & 45-min hydration timers
+        now_dt = datetime.now()
+        self._last_chime_hour: int = now_dt.hour
+        self._water_elapsed_sec: float = 0.0
+        self._unsaved_pets: int = 0
+        daily_bonus = self._rollover_daily_stats(now_dt)
+        self._sync_affinity_to_brain()
 
         # Interaction state
         self._press_global: Optional[QPoint] = None
@@ -223,8 +314,20 @@ class DeskCatWidget(QWidget):
         self._follow_timer.timeout.connect(self._on_follow_poll)
         self._follow_timer.start(400)
 
-        # Gentle greeting on launch
-        if self.skin == "hakimi":
+        # Wall-clock scheduler (1s tick for hourly greeting, midnight rollover, water reminder)
+        self._clock_timer = QTimer(self)
+        self._clock_timer.timeout.connect(self._on_clock_tick)
+        self._clock_timer.start(1000)
+
+        # Gentle greeting on launch (mentioning daily fish gift if a new day!)
+        if daily_bonus:
+            self.brain.show_bubble(
+                f"新的一天打卡！领到 +2 条今日份 Token 小鱼干喵✦"
+                if self.skin == "hakimi"
+                else "新的一天早安～领到 +2 条今日份小鱼干啦！",
+                4.0,
+            )
+        elif self.skin == "hakimi":
             self.brain.show_bubble("哈基米趴好啦，今天也要极其开心喵✦", 3.4)
         else:
             self.brain.show_bubble("小黑猫趴好啦，摸摸头就能呼噜哦～", 3.4)
@@ -274,6 +377,27 @@ class DeskCatWidget(QWidget):
         if save:
             self._persist_state()
 
+    def _rollover_daily_stats(self, now_dt: datetime) -> bool:
+        """Reset daily counters on a new calendar day and award +2 daily fish snacks."""
+        today_str = now_dt.strftime("%Y-%m-%d")
+        prev_date = str(self.stats.get("today_date") or "")
+        if prev_date == today_str:
+            return False
+        self.stats["today_date"] = today_str
+        self.stats["today_focus_sessions"] = 0
+        self.stats["today_focus_minutes"] = 0
+        awarded = False
+        if prev_date != "":
+            # Returning on a new day: grant +2 daily free fish snacks!
+            self.stats["fish_count"] = int(self.stats.get("fish_count", 0)) + 2
+            awarded = True
+        self._persist_state()
+        return awarded
+
+    def _sync_affinity_to_brain(self) -> None:
+        lv, _title, _score = compute_affinity(self.stats)
+        self.brain.affinity_level = lv
+
     def _persist_state(self) -> None:
         self.cfg.update(
             {
@@ -284,8 +408,11 @@ class DeskCatWidget(QWidget):
                 "always_on_top": self.always_on_top,
                 "typing_rhythm": self.typing_rhythm,
                 "music_groove": self.music_groove,
+                "hourly_chime": self.hourly_chime,
+                "water_reminder": self.water_reminder,
                 "pos_x": self.x(),
                 "pos_y": self.y(),
+                "stats": dict(self.stats),
             }
         )
         save_config(self.cfg)
@@ -362,6 +489,30 @@ class DeskCatWidget(QWidget):
         act_stretch.triggered.connect(self.brain.trigger_stretch)
         menu.addAction(act_stretch)
 
+        # Token dried fish feeding & lightweight companion stats ledger
+        fish_n = int(self.stats.get("fish_count", 0))
+        feed_label = (
+            f"🐟 投喂 Token 小鱼干 (余 {fish_n} 条)"
+            if self.skin == "hakimi"
+            else f"🐟 投喂小鱼干 (余 {fish_n} 条)"
+        )
+        act_feed = QAction(feed_label, menu)
+        act_feed.triggered.connect(self._feed_fish)
+        menu.addAction(act_feed)
+
+        lv, title, score = compute_affinity(self.stats)
+        stats_menu = menu.addMenu(f"📊 陪伴小账本 ({title.split(' ')[0]})")
+        for line in (
+            f"🏅 {title}（好感 {score}）",
+            f"🐟 小鱼干库存：{fish_n} 条（累计投喂 {int(self.stats.get('total_fed', 0))} 次）",
+            f"🍅 今日专注：{int(self.stats.get('today_focus_minutes', 0))} 分钟（{int(self.stats.get('today_focus_sessions', 0))} 次）",
+            f"📈 累计专注：{int(self.stats.get('total_focus_minutes', 0))} 分钟（{int(self.stats.get('total_focus_sessions', 0))} 次）",
+            f"💕 累计摸头：{int(self.stats.get('total_pets', 0))} 次",
+        ):
+            info_act = QAction(line, stats_menu)
+            info_act.setEnabled(False)
+            stats_menu.addAction(info_act)
+
         menu.addSeparator()
 
         # 2. Skin selector
@@ -407,6 +558,21 @@ class DeskCatWidget(QWidget):
         act_music.setChecked(self.music_groove)
         act_music.triggered.connect(self._toggle_music_groove)
         menu.addAction(act_music)
+
+        remind_menu = menu.addMenu("🕰️ 温柔提醒设置")
+        act_hourly = QAction("整点温柔报时", remind_menu, checkable=True)
+        act_hourly.setChecked(self.hourly_chime)
+        act_hourly.triggered.connect(self._toggle_hourly_chime)
+        remind_menu.addAction(act_hourly)
+
+        act_water = QAction("每 45 分钟喝水提醒", remind_menu, checkable=True)
+        act_water.setChecked(self.water_reminder)
+        act_water.triggered.connect(self._toggle_water_reminder)
+        remind_menu.addAction(act_water)
+
+        act_test_hr = QAction("试听一次当前时段报时", remind_menu)
+        act_test_hr.triggered.connect(self._test_hourly_chime)
+        remind_menu.addAction(act_test_hr)
 
         act_sound = QAction("🔔 到点轻柔提示音", menu, checkable=True)
         act_sound.setChecked(self.sound_enabled)
@@ -468,6 +634,43 @@ class DeskCatWidget(QWidget):
         else:
             self.brain.show_bubble("已切换回自由停靠 + 边缘磁吸模式～", 2.8)
         self._rebuild_tray_menu()
+
+    def _feed_fish(self) -> None:
+        fish_n = int(self.stats.get("fish_count", 0))
+        if fish_n <= 0:
+            self.brain.on_feed_fish(False, 0)
+            return
+        self.stats["fish_count"] = fish_n - 1
+        self.stats["total_fed"] = int(self.stats.get("total_fed", 0)) + 1
+        self._sync_affinity_to_brain()
+        self._persist_state()
+        self.brain.on_feed_fish(True, self.stats["fish_count"])
+        self._rebuild_tray_menu()
+
+    def _toggle_hourly_chime(self, checked: bool) -> None:
+        self.hourly_chime = checked
+        self._last_chime_hour = datetime.now().hour
+        self._persist_state()
+        self.brain.show_bubble(
+            "开启整点温柔报时啦，每个整点都会提醒你喵🕰️" if checked else "已关闭整点报时～",
+            2.8,
+        )
+        self._rebuild_tray_menu()
+
+    def _toggle_water_reminder(self, checked: bool) -> None:
+        self.water_reminder = checked
+        self._water_elapsed_sec = 0.0
+        self._persist_state()
+        self.brain.show_bubble(
+            "开启 45 分钟喝水提醒啦，记得多喝温水喵💧" if checked else "已关闭喝水提醒～",
+            2.8,
+        )
+        self._rebuild_tray_menu()
+
+    def _test_hourly_chime(self) -> None:
+        self.brain.on_hourly_chime(datetime.now().hour)
+        if self.sound_enabled:
+            play_soft_ding()
 
     def _toggle_typing_rhythm(self, checked: bool) -> None:
         self.typing_rhythm = checked
@@ -591,6 +794,12 @@ class DeskCatWidget(QWidget):
                 lx = event.pos().x() / self.scale_factor - HEAD_CENTER[0]
                 ly = event.pos().y() / self.scale_factor - HEAD_CENTER[1]
                 self.brain.on_pet_head(lx, ly)
+                self.stats["total_pets"] = int(self.stats.get("total_pets", 0)) + 1
+                self._sync_affinity_to_brain()
+                self._unsaved_pets += 1
+                if self._unsaved_pets >= 5:
+                    self._unsaved_pets = 0
+                    self._persist_state()
             self._press_global = None
             self._moved_during_press = False
             event.accept()
@@ -645,8 +854,18 @@ class DeskCatWidget(QWidget):
         # Advance simulation
         self.brain.update(dt)
 
-        # Play gentle chime & refresh tray tooltip when 25-min focus finishes
+        # Play gentle chime, award Token fish snacks & record focus stats when session finishes
         if self.brain.consume_focus_finished_event():
+            mins = max(1, int(round(self.brain.focus_last_completed_minutes)))
+            reward = max(1, int(round(self.brain.focus_last_completed_minutes / 12.0)))
+            self._rollover_daily_stats(datetime.now())
+            self.stats["fish_count"] = int(self.stats.get("fish_count", 0)) + reward
+            self.stats["today_focus_sessions"] = int(self.stats.get("today_focus_sessions", 0)) + 1
+            self.stats["today_focus_minutes"] = int(self.stats.get("today_focus_minutes", 0)) + mins
+            self.stats["total_focus_sessions"] = int(self.stats.get("total_focus_sessions", 0)) + 1
+            self.stats["total_focus_minutes"] = int(self.stats.get("total_focus_minutes", 0)) + mins
+            self._sync_affinity_to_brain()
+            self._persist_state()
             if self.sound_enabled:
                 play_gentle_chime()
             self._rebuild_tray_menu()
@@ -666,6 +885,32 @@ class DeskCatWidget(QWidget):
             self._anim_timer.setInterval(target_interval)
 
         self.update()
+
+    def _on_clock_tick(self) -> None:
+        """1-second wall-clock scheduler for daily rollover, hourly greeting, and water reminder."""
+        now_dt = datetime.now()
+        if self._rollover_daily_stats(now_dt):
+            self._rebuild_tray_menu()
+            self.brain.show_bubble(
+                "零点新一天啦！领到 +2 条今日份 Token 小鱼干，记得早点睡喵✦"
+                if self.skin == "hakimi"
+                else "新的一天开始啦～领到 +2 条小鱼干，早点休息哦！",
+                4.5,
+            )
+
+        if self.hourly_chime and now_dt.hour != self._last_chime_hour and now_dt.minute == 0:
+            self._last_chime_hour = now_dt.hour
+            self.brain.on_hourly_chime(now_dt.hour)
+            if self.sound_enabled:
+                play_soft_ding()
+
+        if self.water_reminder:
+            self._water_elapsed_sec += 1.0
+            if self._water_elapsed_sec >= 45 * 60:
+                self._water_elapsed_sec = 0.0
+                self.brain.on_water_reminder()
+                if self.sound_enabled:
+                    play_soft_ding()
 
     def _on_follow_poll(self) -> None:
         if not self.follow_browser or self.brain.is_dragging or not self.isVisible():

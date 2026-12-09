@@ -151,6 +151,10 @@ class CatBrain:
         self._music_beat_imp: float = 0.0
         self._music_note_cd: float = 0.0
 
+        # Companion affinity level (1..5, updated from persistent stats)
+        self.affinity_level: int = 1
+        self.focus_last_completed_minutes: float = 0.0
+
         # Focus companion timer
         self.focus_active: bool = False
         self.focus_total_sec: float = 25 * 60
@@ -220,6 +224,93 @@ class CatBrain:
         self.pose.bubble_text = text
         self._bubble_timer = duration
         self._bubble_max_time = duration
+
+    def on_feed_fish(self, has_fish: bool, remaining_fish: int) -> None:
+        """React adorably when the user feeds a Token dried fish snack."""
+        if not has_fish:
+            msg = (
+                "小鱼干罐头空啦～陪我专注一会儿就能赚新 Token 小鱼干喵w"
+                if self.skin == "hakimi"
+                else "小鱼干吃光光啦～开一次专注陪写就能补货哦！"
+            )
+            self.show_bubble(msg, 3.4)
+            return
+
+        # Calms hiss immediately if bribed with a snack!
+        self._rapid_poke_times.clear()
+        if not self.focus_active:
+            self.state = CatState.PURR
+            self._purr_duration = 3.6
+            self._state_timer = 0.0
+
+        self._pet_squish_impulse = 1.0
+        self._ahoge_vel += random.choice([-1.0, 1.0]) * 110.0
+        self._spawn_fish(random.uniform(-16.0, 16.0), -18.0)
+        self._spawn_fish(random.uniform(-22.0, 22.0), -10.0)
+        self._spawn_heart(random.uniform(-14.0, 14.0), -20.0)
+        self._spawn_sparkles(4)
+
+        if self.skin == "hakimi":
+            lines = [
+                f"啊呜啊呜！这口 Token 小鱼干极其极其香喵w（剩 {remaining_fish} 条）",
+                f"吃饱啦！算力直接拉满，极其爱你喵✦（剩 {remaining_fish} 条）",
+            ]
+            if self.affinity_level >= 3:
+                lines.append(f"最喜欢主人亲手喂的顶级 Token 小鱼干了，贴贴喵～（剩 {remaining_fish} 条）")
+        else:
+            lines = [
+                f"嚼嚼嚼～好香的小鱼干，呼噜呼噜～（剩 {remaining_fish} 条）",
+                f"贴贴～小黑猫最喜欢吃小鱼干啦！（剩 {remaining_fish} 条）",
+            ]
+            if self.affinity_level >= 3:
+                lines.append(f"被你喂得圆滚滚的，今天也只粘着你一个喵～（剩 {remaining_fish} 条）")
+        self.show_bubble(random.choice(lines), 3.6)
+
+    def on_hourly_chime(self, hour: int) -> None:
+        """Gentle time-of-day greeting at the top of the hour."""
+        if self.state == CatState.HISS:
+            return
+
+        is_h = self.skin == "hakimi"
+        if 6 <= hour <= 8:
+            msg = f"早上 {hour} 点啦！早安喵，今天也要极其极其元气✦" if is_h else f"早安～已经 {hour} 点啦，伸个懒腰开启元气一天～"
+        elif 9 <= hour <= 11:
+            msg = f"上午 {hour} 点整啦！喝口温水润润嗓子喵～" if is_h else f"上午 {hour} 点啦，保持好节奏，别忘了喝口水哦～"
+        elif hour == 12:
+            msg = "12 点干饭时间到啦！快去给自己投喂香喷喷午饭喵～" if is_h else "12 点啦～先放下手头的事去好好吃顿午饭吧！"
+        elif 13 <= hour <= 14:
+            msg = f"下午 {hour} 点啦，犯困的话眯 5 分钟也极其不错喵～" if is_h else f"下午 {hour} 点啦，小黑猫陪你午后打个小盹～"
+        elif 15 <= hour <= 17:
+            msg = f"下午 {hour} 点整啦！起来活动下肩膀喝口水喵～" if is_h else f"下午 {hour} 点啦，起来伸个懒腰眺望一下远处吧～"
+        elif 18 <= hour <= 19:
+            msg = f"傍晚 {hour} 点啦！辛苦一天咯，记得按时吃晚饭喵～" if is_h else f"傍晚 {hour} 点啦，记得按时吃饭好好犒劳自己哦～"
+        elif 20 <= hour <= 21:
+            msg = f"晚上 {hour} 点整啦，放松一下享受晚间时光吧喵～" if is_h else f"晚上 {hour} 点啦，舒舒服服放松一下吧～"
+        elif hour == 22:
+            msg = "已经 22 点啦！慢慢准备收工洗漱吧喵～" if is_h else "晚上 10 点咯，慢慢收尾准备早点休息吧～"
+        else:
+            msg = f"已经 {hour} 点咯！熬夜会掉毛的，本极其猫催你快去睡喵！" if is_h else f"都 {hour} 点啦…再不睡小黑猫要困成煤球咯，快休息吧～"
+
+        self.show_bubble(msg, 5.2)
+        self._spawn_sparkles(3)
+        self._ahoge_vel += random.choice([-1.0, 1.0]) * 65.0
+        if self.state == CatState.DOZE:
+            self._twitch_side = random.choice([-1, 1])
+            self.state = CatState.EAR_TWITCH
+            self._state_timer = 0.0
+
+    def on_water_reminder(self) -> None:
+        """Gentle 45-minute hydration & eye-rest nudge."""
+        if self.state == CatState.HISS:
+            return
+        msg = (
+            "45 分钟过去啦！记得喝口水、眨眨眼放松一下喵💧"
+            if self.skin == "hakimi"
+            else "已经坐了 45 分钟啦，喝口水活动下脖子吧💧"
+        )
+        self.show_bubble(msg, 4.8)
+        self._spawn_sparkles(3)
+        self._ahoge_vel += random.choice([-1.0, 1.0]) * 55.0
 
     def trigger_stretch(self) -> None:
         if self.focus_active:
@@ -380,12 +471,19 @@ class CatBrain:
             self._state_timer = 0.0
             self._spawn_heart(local_x + random.uniform(-14, 14), local_y - 8)
             if len(self._pet_times) == 3:
-                msg = (
-                    "呼噜呼噜～极其极其舒服喵w"
-                    if self.skin == "hakimi"
-                    else "呼噜呼噜～好舒服～"
-                )
-                self.show_bubble(msg, 2.4)
+                if self.skin == "hakimi":
+                    pool = ["呼噜呼噜～极其极其舒服喵w"]
+                    if self.affinity_level >= 2:
+                        pool.append("呜喵…只有主人的手摸起来才这么极其舒服～")
+                    if self.affinity_level >= 4:
+                        pool.append("呼噜～今天也要和本极其猫永远贴贴喵✦")
+                else:
+                    pool = ["呼噜呼噜～好舒服～"]
+                    if self.affinity_level >= 2:
+                        pool.append("蹭蹭你的手心～最喜欢被你摸头啦～")
+                    if self.affinity_level >= 4:
+                        pool.append("呼噜呼噜～小黑猫已经被你完全收服啦♥")
+                self.show_bubble(random.choice(pool), 2.6)
         else:
             # Immediate gentle acknowledgement even on first tap
             if self.state == CatState.DOZE:
@@ -408,14 +506,17 @@ class CatBrain:
             if self.focus_remaining_sec <= 0.0:
                 self.focus_active = False
                 self.focus_remaining_sec = 0.0
+                self.focus_last_completed_minutes = round(self.focus_total_sec / 60.0, 1)
                 self.state = CatState.BREAK_REMIND
                 self._state_timer = 0.0
                 self._break_timer = 24.0
                 self._focus_finished_flag = True
+                reward = max(1, int(round(self.focus_last_completed_minutes / 12.0)))
+                self._spawn_fish(0.0, -18.0)
                 msg = (
-                    "25 分钟到啦！起来伸个懒腰喝口水喵～"
+                    f"专注达成！奖励 +{reward} 条 Token 小鱼干，快起来伸个懒腰喵～"
                     if self.skin == "hakimi"
-                    else "25 分钟到啦，伸个懒腰休息一下吧～"
+                    else f"专注完成啦！奖励 +{reward} 条小鱼干，起来休息一下吧～"
                 )
                 self.show_bubble(msg, 12.0)
                 self._spawn_sparkles(7)
@@ -894,6 +995,20 @@ class CatBrain:
                 vy=random.uniform(-14.0, -8.0),
                 lifetime=random.uniform(0.95, 1.35),
                 size=random.uniform(0.9, 1.2),
+                wobble_phase=random.uniform(0, math.tau),
+            )
+        )
+
+    def _spawn_fish(self, x: float, y: float) -> None:
+        self.particles.append(
+            Particle(
+                kind="fish",
+                x=x,
+                y=y,
+                vx=random.uniform(-10.0, 10.0),
+                vy=random.uniform(-24.0, -16.0),
+                lifetime=random.uniform(1.3, 1.85),
+                size=random.uniform(0.95, 1.2),
                 wobble_phase=random.uniform(0, math.tau),
             )
         )

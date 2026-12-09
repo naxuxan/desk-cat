@@ -652,6 +652,61 @@ class CatRenderer:
                 s = 7.2 * pt.size * (0.85 + 0.25 * math.sin(u * math.pi))
                 self._draw_anger_mark(painter, px, py, s, alpha_i)
 
+            elif pt.kind == "fish":
+                s = 8.0 * pt.size * (0.85 + 0.22 * math.sin(u * math.pi))
+                self._draw_fish_snack(painter, px, py, s, alpha_i, is_hakimi)
+
+    def _draw_fish_snack(
+        self,
+        painter: QPainter,
+        cx: float,
+        cy: float,
+        size: float,
+        alpha_i: int,
+        is_hakimi: bool,
+    ) -> None:
+        """Draw a cute floating dried fish / Token snack icon."""
+        painter.save()
+        painter.translate(cx, cy)
+        painter.rotate(-12.0)
+
+        body = QPainterPath()
+        body.moveTo(-size * 0.9, 0.0)
+        body.quadTo(0.0, -size * 0.72, size * 0.85, 0.0)
+        body.quadTo(0.0, size * 0.72, -size * 0.9, 0.0)
+        body.closeSubpath()
+
+        tail = QPolygonF(
+            [
+                QPointF(-size * 0.78, 0.0),
+                QPointF(-size * 1.35, -size * 0.52),
+                QPointF(-size * 1.35, size * 0.52),
+            ]
+        )
+
+        if is_hakimi:
+            grad = QLinearGradient(-size, -size * 0.5, size, size * 0.5)
+            grad.setColorAt(0.0, _c("#A5E8FF", alpha_i))
+            grad.setColorAt(0.55, _c("#C8B4FF", alpha_i))
+            grad.setColorAt(1.0, _c("#FFD878", alpha_i))
+            painter.setBrush(QBrush(grad))
+        else:
+            grad = QLinearGradient(-size, -size * 0.5, size, size * 0.5)
+            grad.setColorAt(0.0, _c("#F5BE58", alpha_i))
+            grad.setColorAt(1.0, _c("#FFE49C", alpha_i))
+            painter.setBrush(QBrush(grad))
+
+        outline = _c("#3F315A", int(alpha_i * 0.85))
+        painter.setPen(_make_pen(outline, 1.4))
+        painter.drawPolygon(tail)
+        painter.drawPath(body)
+
+        # Cute tiny eye dot on the fish
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(outline))
+        painter.drawEllipse(QPointF(size * 0.42, -size * 0.12), 1.3, 1.3)
+        painter.restore()
+
     def _draw_anger_mark(
         self, painter: QPainter, cx: float, cy: float, size: float, alpha_i: int
     ) -> None:
