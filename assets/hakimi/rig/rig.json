@@ -335,5 +335,76 @@
       "wave_start": 164
     },
     "perch_y_src": 272.0
+  },
+  "idle": {
+    "body": "idle_body.png",
+    "ear_l": {
+      "file": "idle_ear_l.png",
+      "pivot": [
+        134,
+        96
+      ]
+    },
+    "ear_r": {
+      "file": "idle_ear_r.png",
+      "pivot": [
+        244,
+        88
+      ]
+    },
+    "ahoge": {
+      "file": "idle_ahoge.png",
+      "pivot": [
+        176,
+        64
+      ]
+    },
+    "hair_back": {
+      "file": "idle_hair_back.png",
+      "y_min": 138,
+      "y_max": 288,
+      "wave_start": 168
+    },
+    "perch_y_src": 284.0,
+    "eyes": {
+      "mode": "stencil_iris",
+      "eyelid_color": [
+        254,
+        232,
+        224
+      ],
+      "lash_color": [
+        74,
+        48,
+        70
+      ],
+      "fg_file": "idle_eye_fg.png",
+      "items": [
+        {
+          "file": "idle_iris_l.png",
+          "lash_file": "idle_lash_l.png",
+          "cx": 143.5,
+          "cy": 180.0,
+          "rx": 15.5,
+          "ry": 13.0,
+          "lash_cx": 137.0,
+          "lash_cy": 169.8,
+          "max_dx": 6.2,
+          "max_dy": 2.2
+        },
+        {
+          "file": "idle_iris_r.png",
+          "lash_file": "idle_lash_r.png",
+          "cx": 206.0,
+          "cy": 179.5,
+          "rx": 18.0,
+          "ry": 13.5,
+          "lash_cx": 210.9,
+          "lash_cy": 168.6,
+          "max_dx": 6.7,
+          "max_dy": 2.2
+        }
+      ]
+    }
   }
 }
