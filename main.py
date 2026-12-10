@@ -14,7 +14,7 @@ import wave
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from PyQt5.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
+from PyQt5.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, qInstallMessageHandler
 from PyQt5.QtGui import (
     QBrush,
     QColor,
@@ -50,6 +50,15 @@ from window_snap import (
     get_taskbar_perch_pos,
     snap_position_on_release,
 )
+from win_tray import NativeWinTray
+
+# Capture startup Qt warnings (only written to tray_diag.txt if Qt tray fails)
+_QT_STARTUP_WARNINGS: list[str] = []
+
+
+def _qt_message_capture(mode, _ctx, message: str) -> None:
+    if len(_QT_STARTUP_WARNINGS) < 32:
+        _QT_STARTUP_WARNINGS.append(f"[{int(mode)}] {message}")
 
 # PyInstaller-safe writable app directory (beside .exe when frozen, else beside main.py)
 if getattr(sys, "frozen", False):
@@ -161,8 +170,26 @@ def play_soft_ding() -> None:
 # ----------------------------------------------------------------------
 # Dynamic Tray Icon Painting (No External .ico Dependency)
 # ----------------------------------------------------------------------
+def _resolve_ico_path(skin: str) -> Path:
+    """Return the bundled multi-size Windows .ico path for the given skin."""
+    base = (
+        Path(sys._MEIPASS) / "assets"
+        if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS")
+        else Path(__file__).resolve().parent / "assets"
+    )
+    fname = "app_icon.ico" if skin == "hakimi" else "black_cat_icon.ico"
+    p = base / fname
+    return p if p.exists() else (base / "app_icon.ico")
+
+
 def make_tray_icon(skin: str, renderer: Optional[CatRenderer] = None) -> QIcon:
-    """Create a crisp multi-size (16..64px) QIcon for Windows system tray & window."""
+    """Create a crisp multi-size QIcon, preferring native Windows .ico assets."""
+    ico_path = _resolve_ico_path(skin)
+    if ico_path.exists():
+        ic = QIcon(str(ico_path))
+        if not ic.isNull():
+            return ic
+
     src_crop: Optional[QPixmap] = None
     if renderer is not None:
         src = renderer.get_tray_pixmap(skin)
@@ -180,17 +207,6 @@ def make_tray_icon(skin: str, renderer: Optional[CatRenderer] = None) -> QIcon:
             p.end()
             icon.addPixmap(canvas)
         return icon
-
-    # Fallback to bundled .ico or simple solid circle
-    ico_path = (
-        Path(sys._MEIPASS) / "assets" / "app_icon.ico"
-        if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS")
-        else Path(__file__).resolve().parent / "assets" / "app_icon.ico"
-    )
-    if ico_path.exists():
-        ic = QIcon(str(ico_path))
-        if not ic.isNull():
-            return ic
 
     pix = QPixmap(32, 32)
     pix.fill(Qt.transparent)
@@ -592,18 +608,67 @@ class DeskCatWidget(QWidget):
             app.setWindowIcon(icon)
 
         self._last_tray_tip: str = "桌角小猫（左键摸头/拖动，右键菜单）"
-        self.tray = QSystemTrayIcon(icon, self)
+        self._native_tray: Optional[NativeWinTray] = None
+        # Attach QSystemTrayIcon to QApplication rather than the Qt.Tool overlay widget
+        self.tray = QSystemTrayIcon(icon, app if app is not None else self)
         self.tray.setToolTip(self._last_tray_tip)
         self.tray.activated.connect(self._on_tray_activated)
         self._rebuild_tray_menu()
         self.tray.show()
-        # Re-assert visibility right after the Qt event loop starts (fixes frozen .exe tray race)
-        QTimer.singleShot(350, self._ensure_tray_visible)
+        # Verify registration after event loop settles; auto-fallback to native Win32 Shell_NotifyIconW if needed
+        QTimer.singleShot(650, self._verify_or_fallback_tray)
 
-    def _ensure_tray_visible(self) -> None:
-        if QSystemTrayIcon.isSystemTrayAvailable() and not self.tray.isVisible():
-            self.tray.setIcon(make_tray_icon(self.skin, self.renderer))
+    def _verify_or_fallback_tray(self) -> None:
+        geom = self.tray.geometry()
+        qt_ok = (
+            QSystemTrayIcon.isSystemTrayAvailable()
+            and self.tray.isVisible()
+            and not geom.isEmpty()
+        )
+        if qt_ok:
+            return
+
+        # Qt5's QSystemTrayIcon failed to obtain a real taskbar rect -> switch to native Win32 Shell_NotifyIconW
+        self.tray.hide()
+        ico_path = _resolve_ico_path(self.skin)
+        native = NativeWinTray(
+            on_left_click=self._on_native_tray_left_click,
+            on_right_click=self._on_native_tray_right_click,
+        )
+        ok, win_err = native.install(ico_path, self._last_tray_tip)
+        if ok:
+            self._native_tray = native
+        else:
+            native.remove()
+            # Keep Qt tray attempted as last resort
             self.tray.show()
+
+        # Write compact diagnostic ONLY when Qt tray failed so issues can be pinpointed immediately
+        try:
+            diag_lines = [
+                f"time={datetime.now().isoformat(timespec='seconds')}",
+                f"exe={sys.executable}",
+                f"frozen={getattr(sys, 'frozen', False)}",
+                f"ico_path={ico_path} exists={ico_path.exists()}",
+                f"qt_avail={QSystemTrayIcon.isSystemTrayAvailable()} qt_vis={self.tray.isVisible()}",
+                f"qt_icon_null={self.tray.icon().isNull()} qt_icon_sizes={[(s.width(), s.height()) for s in self.tray.icon().availableSizes()]}",
+                f"qt_geom=({geom.x()},{geom.y()},{geom.width()},{geom.height()})",
+                f"native_Shell_NotifyIconW_ok={ok} win32_err={win_err}",
+                f"qt_warnings={_QT_STARTUP_WARNINGS}",
+            ]
+            (APP_DIR / "tray_diag.txt").write_text("\n".join(diag_lines) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+
+    def _on_native_tray_left_click(self) -> None:
+        if not self.isVisible():
+            self.show()
+        self.raise_()
+        self.brain.on_pet_head(0.0, -14.0)
+
+    def _on_native_tray_right_click(self) -> None:
+        menu = self._build_menu()
+        menu.exec_(QCursor.pos())
 
     def _rebuild_tray_menu(self) -> None:
         self._tray_menu = self._build_menu()
@@ -809,7 +874,15 @@ class DeskCatWidget(QWidget):
     def _set_skin(self, skin: str) -> None:
         self.skin = skin
         self.brain.set_skin(skin)
-        self.tray.setIcon(make_tray_icon(skin, self.renderer))
+        icon = make_tray_icon(skin, self.renderer)
+        self.setWindowIcon(icon)
+        app = QApplication.instance()
+        if app is not None:
+            app.setWindowIcon(icon)
+        if self._native_tray is not None:
+            self._native_tray.set_icon(_resolve_ico_path(skin))
+        else:
+            self.tray.setIcon(icon)
         self._persist_state()
         self._rebuild_tray_menu()
 
@@ -946,6 +1019,8 @@ class DeskCatWidget(QWidget):
         self._persist_state()
         self.toy_overlay.hide()
         self.audio_sensor.close()
+        if self._native_tray is not None:
+            self._native_tray.remove()
         self.tray.hide()
         QApplication.quit()
 
@@ -1122,7 +1197,10 @@ class DeskCatWidget(QWidget):
             new_tip = "桌角小猫（左键摸头/拖动，右键菜单）"
         if new_tip != self._last_tray_tip:
             self._last_tray_tip = new_tip
-            self.tray.setToolTip(new_tip)
+            if self._native_tray is not None:
+                self._native_tray.set_tooltip(new_tip)
+            else:
+                self.tray.setToolTip(new_tip)
 
         # Adaptive FPS to keep background CPU ultra-low
         target_interval = max(16, int(1000 / self.brain.recommended_fps()))
@@ -1202,14 +1280,7 @@ class DeskCatWidget(QWidget):
 
 
 def main() -> int:
-    # Give Windows Shell a clean ASCII AppUserModelID for reliable tray icon registration
-    try:
-        import ctypes
-
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("DeskCat.Hakimi.Widget.1")
-    except Exception:
-        pass
-
+    qInstallMessageHandler(_qt_message_capture)
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)

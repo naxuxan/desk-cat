@@ -5,6 +5,7 @@ __pycache__/
 
 # User runtime preferences
 config.json
+tray_diag.txt
 
 # PyInstaller build artifacts
 build/
