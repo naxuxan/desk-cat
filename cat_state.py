@@ -5,9 +5,11 @@ from __future__ import annotations
 import math
 import random
 import time
+from collections import deque
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum, auto
-from typing import List, Tuple
+from typing import Deque, List, Optional, Tuple
 
 
 class CatState(Enum):
@@ -92,6 +94,7 @@ class AnimPose:
     # Hover / speech bubble
     bubble_text: str = ""
     bubble_alpha: float = 0.0
+    bubble_whisper: bool = False  # Compact soft thought-bubble style for short murmurs
 
 
 def _lerp(a: float, b: float, t: float) -> float:
@@ -173,9 +176,12 @@ class CatBrain:
         self._break_timer: float = 0.0
         self._focus_finished_flag: bool = False
 
-        # Transient bubble message
+        # Transient bubble message & ambient micro-murmur scheduler
         self._bubble_timer: float = 0.0
         self._bubble_max_time: float = 0.0
+        self.ambient_murmur_enabled: bool = True
+        self._next_murmur_in: float = random.uniform(28.0, 52.0)
+        self._recent_murmurs: Deque[str] = deque(maxlen=8)
 
         # Dragging & spring-damper secondary motion physics
         self.is_dragging: bool = False
@@ -232,10 +238,162 @@ class CatBrain:
         m, s = divmod(rem, 60)
         return f"{m:02d}:{s:02d}"
 
-    def show_bubble(self, text: str, duration: float = 3.5) -> None:
+    def show_bubble(self, text: str, duration: float = 3.5, whisper: bool = False) -> None:
         self.pose.bubble_text = text
+        self.pose.bubble_whisper = whisper
         self._bubble_timer = duration
         self._bubble_max_time = duration
+
+    def trigger_random_murmur(self) -> None:
+        """Manually preview one short context-aware ambient murmur right away."""
+        self._fire_ambient_murmur(force=True)
+
+    def _pick_ambient_murmur(self, category: Optional[str] = None) -> Tuple[str, str]:
+        """Select a short (2..7 char) context-aware murmur line without immediate repeats."""
+        is_h = self.skin == "hakimi"
+        hour = datetime.now().hour
+
+        if category is None:
+            if self.state == CatState.FOCUS:
+                category = "focus"
+            elif self.state == CatState.DOZE:
+                category = "doze"
+            elif self.state == CatState.STRETCH:
+                category = "stretch"
+            elif self._music_playing:
+                category = "music"
+            elif (
+                not self._mouse_near
+                and 14.0 <= self._io_idle_sec < max(20.0, self.sleep_idle_sec - 2.0)
+            ):
+                category = "staring"
+            else:
+                category = "idle"
+
+        if category == "staring":
+            pool = (
+                [
+                    "还在想呀？",
+                    "卡住啦？",
+                    "想通了吗？",
+                    "盯——喵",
+                    "嗯哼…？",
+                    "陪你想喵",
+                    "在看啥呢",
+                    "放空中…",
+                ]
+                if is_h
+                else [
+                    "还在想呀？",
+                    "嗯…？",
+                    "盯——",
+                    "在看啥呀",
+                    "发呆中…",
+                    "卡住啦？",
+                ]
+            )
+        elif category == "music":
+            pool = (
+                ["好听喵～", "摇起来w", "嗯哼～♪", "踩到拍啦", "旋律好棒"]
+                if is_h
+                else ["好听～♪", "晃晃脑袋", "惬意～", "哼歌中♪"]
+            )
+        elif category == "doze":
+            pool = (
+                ["唔…鱼干…", "呼…喵…", "软软的…", "别抢token", "zzZ…"]
+                if is_h
+                else ["唔…小鱼…", "呼噜…", "暖烘烘…", "zzZ…"]
+            )
+        elif category == "stretch":
+            pool = (
+                ["唔——舒坦", "拉长长喵", "哈欠——"]
+                if is_h
+                else ["唔——", "伸个懒腰", "哈欠～"]
+            )
+        elif category == "focus":
+            pool = (
+                ["在陪你呢", "稳稳的喵", "慢慢来w"]
+                if is_h
+                else ["乖乖陪你", "嗯，加油", "静静看着"]
+            )
+        else:
+            pool = (
+                [
+                    "咕噜…喝口水",
+                    "呼——舒服",
+                    "发呆中喵",
+                    "甩甩尾巴",
+                    "蹭蹭桌角",
+                    "眨眨眼w",
+                    "偷偷看你",
+                    "暖呼呼的",
+                    "有点嘴馋",
+                    "想吃鱼干",
+                    "伸下爪爪",
+                    "今天也乖",
+                ]
+                if is_h
+                else [
+                    "呼——",
+                    "咕噜一口水",
+                    "舔舔爪子",
+                    "发呆中…",
+                    "伸下脚趾",
+                    "暖暖的～",
+                    "甩甩尾巴",
+                    "悄悄看你",
+                    "蹭蹭桌角",
+                    "安静陪你",
+                ]
+            )
+            if 6 <= hour <= 10:
+                pool.extend(["早安风～", "清醒了吗"] if is_h else ["早安～", "刚睡醒"])
+            elif 13 <= hour <= 17:
+                pool.extend(["下午茶？", "晒太阳喵", "犯困了w"] if is_h else ["晒太阳～", "有点困…"])
+            elif hour >= 22 or hour <= 5:
+                pool.extend(["夜好静喵", "还没睡呀", "眯一会吧"] if is_h else ["夜深啦…", "揉揉眼"])
+
+        fresh = [line for line in pool if line not in self._recent_murmurs]
+        chosen = random.choice(fresh or pool)
+        self._recent_murmurs.append(chosen)
+        return chosen, category
+
+    def _fire_ambient_murmur(
+        self, category: Optional[str] = None, force: bool = False
+    ) -> None:
+        if not force:
+            if not self.ambient_murmur_enabled:
+                return
+            if self._bubble_timer > 0.0 or self.is_dragging or self.toy_mode:
+                return
+            if self.state in (CatState.HISS, CatState.BREAK_REMIND, CatState.PURR):
+                return
+
+        line, used_cat = self._pick_ambient_murmur(category=category)
+        dur = 2.4 if used_cat in ("focus", "doze", "stretch") else random.uniform(2.6, 3.1)
+        self.show_bubble(line, duration=dur, whisper=True)
+
+        # Subtle paired micro-motion so the murmur feels alive without distracting
+        if "♪" in line:
+            self._spawn_note(random.uniform(-16.0, 16.0), -18.0)
+        elif any(k in line for k in ("呼——", "喝口水", "一口水", "舒坦")):
+            self._pet_squish_impulse = max(self._pet_squish_impulse, 0.28)
+            self._ahoge_vel += random.choice([-1.0, 1.0]) * 26.0
+        elif any(k in line for k in ("眨眨眼", "揉揉眼", "发呆", "犯困")):
+            if self._blink_progress <= 0.0:
+                self._blink_progress = 0.01
+        else:
+            self._ambient_ear_side = random.choice([-1, 1])
+            self._ambient_ear_active = max(self._ambient_ear_active, 0.72)
+            self._ahoge_vel += random.choice([-1.0, 1.0]) * 28.0
+
+        # Schedule next natural interval
+        if self.state == CatState.FOCUS:
+            self._next_murmur_in = random.uniform(240.0, 420.0)
+        elif self.state == CatState.DOZE:
+            self._next_murmur_in = random.uniform(150.0, 260.0)
+        else:
+            self._next_murmur_in = random.uniform(75.0, 155.0)
 
     def on_feed_fish(self, has_fish: bool, remaining_fish: int) -> None:
         """React adorably when the user feeds a Token dried fish snack."""
@@ -628,11 +786,37 @@ class CatBrain:
         # Update speech bubble timer
         if self._bubble_timer > 0.0:
             self._bubble_timer = max(0.0, self._bubble_timer - dt)
-            fade_in = min(1.0, (self._bubble_max_time - self._bubble_timer) / 0.22)
-            fade_out = min(1.0, self._bubble_timer / 0.45)
-            self.pose.bubble_alpha = min(fade_in, fade_out)
+            if self.pose.bubble_whisper:
+                fade_in = min(1.0, (self._bubble_max_time - self._bubble_timer) / 0.30)
+                fade_out = min(1.0, self._bubble_timer / 0.65)
+                self.pose.bubble_alpha = min(fade_in, fade_out) * 0.94
+            else:
+                fade_in = min(1.0, (self._bubble_max_time - self._bubble_timer) / 0.22)
+                fade_out = min(1.0, self._bubble_timer / 0.45)
+                self.pose.bubble_alpha = min(fade_in, fade_out)
         else:
             self.pose.bubble_alpha = _lerp(self.pose.bubble_alpha, 0.0, dt * 8.0)
+
+        # Occasional quiet ambient micro-murmurs (short daydream / thinking-pause whispers)
+        if (
+            self.ambient_murmur_enabled
+            and self._bubble_timer <= 0.0
+            and not self.is_dragging
+            and not self.toy_mode
+            and self.state in (CatState.AWAKE, CatState.DOZE, CatState.FOCUS)
+        ):
+            rate = 1.0
+            if (
+                self.state == CatState.AWAKE
+                and not self._mouse_near
+                and not self._music_playing
+                and 14.0 <= self._io_idle_sec < max(20.0, self.sleep_idle_sec - 2.0)
+            ):
+                # User is staring at the screen thinking -> slightly more likely to softly check in
+                rate = 1.45
+            self._next_murmur_in -= dt * rate
+            if self._next_murmur_in <= 0.0:
+                self._fire_ambient_murmur()
 
     def _update_state_machine(self, dt: float) -> None:
         if self.is_dragging:
@@ -756,6 +940,8 @@ class CatBrain:
         if self._next_stretch_in <= 0.0:
             self.state = CatState.STRETCH
             self._state_timer = 0.0
+            if self.ambient_murmur_enabled and self._bubble_timer <= 0.0 and random.random() < 0.45:
+                self._fire_ambient_murmur(category="stretch")
 
     def _update_pose(self, dt: float) -> None:
         p = self.pose

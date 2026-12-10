@@ -245,6 +245,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "hourly_chime": True,
     "water_reminder": False,
     "battery_alert": True,
+    "ambient_murmur": True,
     "pos_x": None,
     "pos_y": None,
     "stats": dict(DEFAULT_STATS),
@@ -449,9 +450,11 @@ class DeskCatWidget(QWidget):
         self.hourly_chime: bool = bool(self.cfg.get("hourly_chime", True))
         self.water_reminder: bool = bool(self.cfg.get("water_reminder", False))
         self.battery_alert: bool = bool(self.cfg.get("battery_alert", True))
+        self.ambient_murmur: bool = bool(self.cfg.get("ambient_murmur", True))
         self.stats: Dict[str, Any] = dict(self.cfg.get("stats") or DEFAULT_STATS)
 
         self.brain = CatBrain(skin=self.skin)
+        self.brain.ambient_murmur_enabled = self.ambient_murmur
         self.renderer = CatRenderer()
         self.typing_sensor = TypingRhythmSensor()
         self.audio_sensor = SystemAudioPeakSensor()
@@ -590,6 +593,7 @@ class DeskCatWidget(QWidget):
                 "hourly_chime": self.hourly_chime,
                 "water_reminder": self.water_reminder,
                 "battery_alert": self.battery_alert,
+                "ambient_murmur": self.ambient_murmur,
                 "pos_x": self.x(),
                 "pos_y": self.y(),
                 "stats": dict(self.stats),
@@ -827,7 +831,16 @@ class DeskCatWidget(QWidget):
         act_bat.triggered.connect(self._toggle_battery_alert)
         remind_menu.addAction(act_bat)
 
+        act_murmur = QAction("💬 随机发呆碎碎念", remind_menu, checkable=True)
+        act_murmur.setChecked(self.ambient_murmur)
+        act_murmur.triggered.connect(self._toggle_ambient_murmur)
+        remind_menu.addAction(act_murmur)
+
         remind_menu.addSeparator()
+
+        act_test_murmur = QAction("偷听一句小猫碎碎念", remind_menu)
+        act_test_murmur.triggered.connect(self._test_ambient_murmur)
+        remind_menu.addAction(act_test_murmur)
 
         act_test_hr = QAction("试听一次当前时段报时", remind_menu)
         act_test_hr.triggered.connect(self._test_hourly_chime)
@@ -969,6 +982,19 @@ class DeskCatWidget(QWidget):
         self.brain.on_hourly_chime(datetime.now().hour)
         if self.sound_enabled:
             play_soft_ding()
+
+    def _toggle_ambient_murmur(self, checked: bool) -> None:
+        self.ambient_murmur = checked
+        self.brain.ambient_murmur_enabled = checked
+        self._persist_state()
+        if checked:
+            self.brain.show_bubble("好呀，偶尔偷偷念叨两句喵w", 2.6, whisper=True)
+        else:
+            self.brain.show_bubble("明白，乖乖闭嘴安静陪你～", 2.4, whisper=True)
+        self._rebuild_tray_menu()
+
+    def _test_ambient_murmur(self) -> None:
+        self.brain.trigger_random_murmur()
 
     def _toggle_typing_rhythm(self, checked: bool) -> None:
         self.typing_rhythm = checked

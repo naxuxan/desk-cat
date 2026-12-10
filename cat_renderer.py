@@ -113,6 +113,9 @@ class CatRenderer:
     def __init__(self) -> None:
         self._font_bubble = QFont("Microsoft YaHei UI", 9)
         self._font_bubble.setWeight(QFont.Medium)
+        self._font_whisper = QFont("Microsoft YaHei UI")
+        self._font_whisper.setPointSizeF(8.5)
+        self._font_whisper.setWeight(QFont.Medium)
         self._font_pill = QFont("Microsoft YaHei UI", 8)
         self._font_pill.setWeight(QFont.DemiBold)
         self._font_zzz = QFont("Comic Sans MS", 11, QFont.Bold)
@@ -373,9 +376,15 @@ class CatRenderer:
         if focus_pill_text and pose.bubble_alpha < 0.25:
             self._draw_focus_pill(painter, focus_pill_text, is_hakimi)
 
-        # 5. Hand-drawn speech bubble
+        # 5. Hand-drawn speech / whisper bubble
         if pose.bubble_alpha > 0.02 and pose.bubble_text:
-            self._draw_bubble(painter, pose.bubble_text, pose.bubble_alpha, is_hakimi)
+            self._draw_bubble(
+                painter,
+                pose.bubble_text,
+                pose.bubble_alpha,
+                is_hakimi,
+                whisper=pose.bubble_whisper,
+            )
 
         painter.restore()
 
@@ -838,13 +847,56 @@ class CatRenderer:
         painter.restore()
 
     # ------------------------------------------------------------------
-    # Hand-Drawn Speech Bubble
+    # Hand-Drawn Speech & Whisper Bubble
     # ------------------------------------------------------------------
     def _draw_bubble(
-        self, painter: QPainter, text: str, alpha: float, is_hakimi: bool
+        self,
+        painter: QPainter,
+        text: str,
+        alpha: float,
+        is_hakimi: bool,
+        whisper: bool = False,
     ) -> None:
         painter.save()
         painter.setOpacity(alpha)
+
+        if whisper:
+            painter.setFont(self._font_whisper)
+            fm = QFontMetricsF(self._font_whisper)
+            max_w = BASE_WIDTH - 48.0
+            text_rect = fm.boundingRect(
+                QRectF(0.0, 0.0, max_w - 16.0, 42.0),
+                Qt.TextWordWrap | Qt.AlignCenter,
+                text,
+            )
+            bw = min(max_w, max(46.0, text_rect.width() + 18.0))
+            bh = max(21.0, text_rect.height() + 9.0)
+
+            bx = max(12.0, min(BASE_WIDTH - bw - 12.0, CAT_CENTER_X - bw * 0.5))
+            anchor_y = 50.0 if is_hakimi else 64.0
+            by = max(4.0, anchor_y - bh)
+            rect = QRectF(bx, by, bw, bh)
+
+            bg = _c("#FFFDFC", 236)
+            border = _c("#7D74B5", 210) if is_hakimi else _c("#4B445C", 210)
+            painter.setBrush(QBrush(bg))
+            painter.setPen(_make_pen(border, 1.35))
+            painter.drawRoundedRect(rect, 10.5, 10.5)
+
+            # Delicate thought-bubble dots instead of a heavy comic speech tail
+            dot_x = max(bx + 12.0, min(bx + bw - 12.0, CAT_CENTER_X))
+            painter.drawEllipse(QPointF(dot_x - 1.5, by + bh + 4.0), 2.3, 2.3)
+            painter.drawEllipse(QPointF(dot_x - 4.5, by + bh + 8.5), 1.4, 1.4)
+
+            painter.setPen(_c("#3A3352") if is_hakimi else _c("#332D42"))
+            painter.drawText(
+                rect.adjusted(7.0, 2.5, -7.0, -2.5),
+                Qt.TextWordWrap | Qt.AlignCenter,
+                text,
+            )
+            painter.restore()
+            return
+
         painter.setFont(self._font_bubble)
         fm = QFontMetricsF(self._font_bubble)
 
