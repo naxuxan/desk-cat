@@ -162,28 +162,44 @@ def play_soft_ding() -> None:
 # Dynamic Tray Icon Painting (No External .ico Dependency)
 # ----------------------------------------------------------------------
 def make_tray_icon(skin: str, renderer: Optional[CatRenderer] = None) -> QIcon:
-    """Create a crisp 64x64 tray icon directly from the hand-drawn sprite."""
+    """Create a crisp multi-size (16..64px) QIcon for Windows system tray & window."""
+    src_crop: Optional[QPixmap] = None
     if renderer is not None:
         src = renderer.get_tray_pixmap(skin)
         if src is not None and not src.isNull():
-            # Crop around the cute head/upper body of the 400x330 sprite
-            crop = src.copy(40, 20, 320, 300) if skin == "hakimi" else src.copy(35, 35, 320, 290)
-            scaled = crop.scaled(64, 64, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            canvas = QPixmap(64, 64)
+            src_crop = src.copy(40, 20, 320, 300) if skin == "hakimi" else src.copy(35, 35, 320, 290)
+
+    if src_crop is not None and not src_crop.isNull():
+        icon = QIcon()
+        for sz in (16, 24, 32, 48, 64):
+            scaled = src_crop.scaled(sz, sz, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            canvas = QPixmap(sz, sz)
             canvas.fill(Qt.transparent)
             p = QPainter(canvas)
-            p.drawPixmap((64 - scaled.width()) // 2, (64 - scaled.height()) // 2, scaled)
+            p.drawPixmap((sz - scaled.width()) // 2, (sz - scaled.height()) // 2, scaled)
             p.end()
-            return QIcon(canvas)
+            icon.addPixmap(canvas)
+        return icon
 
-    pix = QPixmap(64, 64)
+    # Fallback to bundled .ico or simple solid circle
+    ico_path = (
+        Path(sys._MEIPASS) / "assets" / "app_icon.ico"
+        if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS")
+        else Path(__file__).resolve().parent / "assets" / "app_icon.ico"
+    )
+    if ico_path.exists():
+        ic = QIcon(str(ico_path))
+        if not ic.isNull():
+            return ic
+
+    pix = QPixmap(32, 32)
     pix.fill(Qt.transparent)
     p = QPainter(pix)
     p.setRenderHint(QPainter.Antialiasing, True)
     is_hakimi = skin == "hakimi"
     p.setBrush(QBrush(QColor("#989CFF") if is_hakimi else QColor("#2A2734")))
     p.setPen(Qt.NoPen)
-    p.drawEllipse(8, 8, 48, 48)
+    p.drawEllipse(4, 4, 24, 24)
     p.end()
     return QIcon(pix)
 
@@ -569,15 +585,29 @@ class DeskCatWidget(QWidget):
     # System Tray & Context Menu
     # ------------------------------------------------------------------
     def _setup_tray(self) -> None:
-        self.tray = QSystemTrayIcon(make_tray_icon(self.skin, self.renderer), self)
-        self.tray.setToolTip("桌角小猫（右键打开菜单）")
+        icon = make_tray_icon(self.skin, self.renderer)
+        self.setWindowIcon(icon)
+        app = QApplication.instance()
+        if app is not None:
+            app.setWindowIcon(icon)
+
+        self._last_tray_tip: str = "桌角小猫（左键摸头/拖动，右键菜单）"
+        self.tray = QSystemTrayIcon(icon, self)
+        self.tray.setToolTip(self._last_tray_tip)
         self.tray.activated.connect(self._on_tray_activated)
         self._rebuild_tray_menu()
         self.tray.show()
+        # Re-assert visibility right after the Qt event loop starts (fixes frozen .exe tray race)
+        QTimer.singleShot(350, self._ensure_tray_visible)
+
+    def _ensure_tray_visible(self) -> None:
+        if QSystemTrayIcon.isSystemTrayAvailable() and not self.tray.isVisible():
+            self.tray.setIcon(make_tray_icon(self.skin, self.renderer))
+            self.tray.show()
 
     def _rebuild_tray_menu(self) -> None:
-        menu = self._build_menu()
-        self.tray.setContextMenu(menu)
+        self._tray_menu = self._build_menu()
+        self.tray.setContextMenu(self._tray_menu)
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
@@ -1084,12 +1114,15 @@ class DeskCatWidget(QWidget):
             if self.isVisible():
                 self.raise_()
 
-        # Update tray tooltip dynamically during focus
+        # Update tray tooltip ONLY when text actually changes (never spam Shell_NotifyIconW at 30Hz!)
         if self.brain.focus_active:
             rem = self.brain.format_focus_remaining()
-            self.tray.setToolTip(f"桌角小猫 — 专注陪写中 {rem}")
+            new_tip = f"桌角小猫 — 专注陪写中 {rem}"
         else:
-            self.tray.setToolTip("桌角小猫（左键摸头/拖动，右键菜单）")
+            new_tip = "桌角小猫（左键摸头/拖动，右键菜单）"
+        if new_tip != self._last_tray_tip:
+            self._last_tray_tip = new_tip
+            self.tray.setToolTip(new_tip)
 
         # Adaptive FPS to keep background CPU ultra-low
         target_interval = max(16, int(1000 / self.brain.recommended_fps()))
@@ -1169,6 +1202,14 @@ class DeskCatWidget(QWidget):
 
 
 def main() -> int:
+    # Give Windows Shell a clean ASCII AppUserModelID for reliable tray icon registration
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("DeskCat.Hakimi.Widget.1")
+    except Exception:
+        pass
+
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
