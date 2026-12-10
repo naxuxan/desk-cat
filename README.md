@@ -1,128 +1,142 @@
-# 桌角小猫挂件（打盹小黑猫 / 炫彩哈基米）使用手册
+**English** | [简体中文](README_ZH.md)
 
-一只趴在 Windows 任务栏或窗口边沿的轻量 Q 版手绘风桌面陪伴挂件。  
-结合**手绘插画立绘**与**轻量 Live2D 分层动效**（动态鼠标眼球追踪、上睫毛联动自然眨眼、左右猫耳独立微动/飞机耳），不占屏幕、透明区域鼠标穿透，适合平时写代码、看网页或专注学习时当桌面搭子。
+# Desk Cat — Lightweight Hand-Drawn Desktop Companion Widget
 
----
+A cozy, ultra-lightweight chibi desktop companion for Windows 10/11 that perches flush on your taskbar or active window edge.
 
-## ✨ 功能特色
-
-- **两套手绘皮肤一键切换**
-  - **✦ 炫彩哈基米（Gemini 娘）**：蓝紫→冰蓝→粉紫渐变卷发、异色瞳（左洋红 / 右金）、四芒星发饰，袖子与大尾巴自然垂在任务栏边沿。
-  - **🐈 打盹小黑猫**：水彩绒感炭黑小猫、暖琥珀大眼、红丝带金铃铛、小白爪尖与粉嫩小肉垫。
-- **Live2D 级灵动微动画**
-  - **动态眼睛**：鼠标路过头顶或附近时抬眼瞄向鼠标，原画虹膜/瞳孔实时跟随（专注戴眼镜状态下也可隔着镜片转动）；每数秒自然眨眼（含偶发可爱连眨两下），上睫毛随眼皮同步下压闭合。
-  - **独立动耳朵**：打盹时随机单耳俏皮一抖、被摸头时舒服压成飞机耳、到点提醒时欢快晃动。
-  - **随风飘发 / 呆毛弹簧 / 动态摇尾**：哈基米的波浪长发自带 16 段柔体微风波浪，头顶小呆毛独立弹性晃动；小黑猫的蓬松大尾巴实时摇摆。拎起拖动、摸头或转头看鼠标时都会带真实的**物理弹簧惯性甩动与回弹**！
-  - **打字陪写 & 听歌摇摆**：轻量感知敲键盘节奏陪你律动（绝不记录按键内容），放 BGM 时自动跟着系统音频节拍点头晃耳飘音符 `♪`。
-  - **狂戳炸毛哈气彩蛋**：温柔摸头是呼噜冒爱心，短时间内故意狂戳 8 下以上会切换专属**炸毛露小虎牙立绘**向你哈气警告，停顿半秒后轻摸哄一下又立刻秒变乖巧呼噜！
-  - **轻量省资源**：后台打盹自动降至 ~22 FPS，互动时平滑升至 30 FPS，CPU 与内存占用极低。
-- **25 分钟专注陪写**：一键戴上金丝圆眼镜乖乖陪伴，平时零干扰，鼠标悬停才轻轻浮现剩余倒计时，到点挥手摇尾巴 + 气泡 + 轻柔八音盒提示音提醒休息，并自动奖励 **Token 小鱼干**。
-- **温柔整点报时 & 喝水提醒**：整点按早/午/晚/深夜时段轻摇尾巴送出应景问候（如 12 点提醒干饭、深夜 23 点催早睡），还可按需开启 45 分钟喝水提醒。
-- **Token 小鱼干投喂 & 陪伴小账本**：每日登录与每次专注都会获得小鱼干，右键可投喂给小猫（甚至能用小鱼干一秒哄好炸毛哈气的猫！），本地记录今日/累计专注与摸头次数，逐步提升好感度称号（Lv.1～Lv.5）解锁隐藏撒娇台词。
-- **发光四芒星 / 激光红点逗猫模式**：开启后鼠标旁会跟随一枚全鼠标穿透的发光四芒星（哈基米）或激光小红点（小黑猫），不挡任何点击；小猫会立刻进入猎猫兴奋模式，全屏锁眼追光、雷达式抖耳、高速摇尾，点击鼠标还会欢快扑跳！
-- **笔记本低电量急急猫提醒**：纯 Windows 原生接口监测笔记本电量，未插电且电量 ≤ 20% / ≤ 10% 时抖耳发气泡催你插电，插上电源后立刻开心呼噜夸你。
-- **独立 `.exe` 一键打包**：内置精简 [desk_cat.spec](desk_cat.spec) 与 [build_exe.bat](build_exe.bat)，可一键打成免 Python 环境的独立文件夹发给朋友玩。
-- **边缘磁吸 & 浏览器跟随**：默认支持任务栏与任意可见窗口上沿磁吸，也可选开「自动跟随活动浏览器上沿」。
+Blending **hand-drawn chibi artwork** with **lightweight Live2D-style layered animation** (mouse-tracking watercolor eyes, descending upper eyelashes on blinks, independent articulated ears, wind-swept flowing hair, and spring-physics ahoge/tail), Desk Cat stays completely out of your way with transparent click-through regions and minimal CPU/RAM usage — the ideal desk buddy for coding, browsing, or focus sessions.
 
 ---
 
-## 🚀 快速启动
+## ✨ Features
 
-### 环境要求
+- **Two Hand-Drawn Skins (Switch Instantly)**
+  - **✦ Prism Hakimi (Gemini-chan)**: Iridescent periwinkle-to-ice-blue-to-lilac curly hair, magenta & gold heterochromia, and four-pointed star hairpins. Props her chin on both hands while you're active, leans forward with hands flat when your cursor approaches, and curls up to nap when everything goes quiet.
+  - **🐈 Napping Black Cat**: Soft watercolor charcoal kitty with warm amber eyes, red ribbon & golden bell, tiny white paw tips, and pink toe beans.
+- **Live2D-Style Micro-Animations & Physics**
+  - **Dynamic Eye Tracking & Natural Blinking**: Original hand-drawn irises/pupils track your cursor in real time (even through focus glasses), with natural periodic blinks, occasional double-blinks, and synchronized descending upper eyelashes.
+  - **Independent Articulated Ears**: Playful single-ear twitches while dozing, relaxed airplane ears when purring, and excited radar-twitches when chasing a toy dot.
+  - **Flowing Hair, Bouncy Ahoge & Wagging Tail**: 16-strip sine-wave wind deformation on Hakimi's back hair, 2nd-order spring-damper physics on her ahoge, and articulated tail wagging on Black Cat — all reacting naturally to dragging, head pats, and gaze shifts.
+  - **Activity-Aware Sleep**: Stays awake while you're typing, moving the mouse, or playing system audio; gently drifts into sleep (`Zzz`) only when **both** audio is silent and there has been no keyboard/mouse input for 45 seconds.
+- **Playful Reactions & Easter Eggs**
+  - **Head Pats & Purring**: Single click gives a shy bounce and floating heart; rapid 2–3 clicks trigger blissful `^ ^` purring with airplane ears, blush, hearts, and notes.
+  - **Rapid-Poke Hiss Easter Egg**: Poke her head 8+ times in a row and she puffs up with a dedicated grumpy/fangs sprite (`💢`) and hisses! Pause briefly and give one gentle pat — or bribe her with a dried fish snack — to soothe her right back into purring.
+  - **Typing Rhythm & BGM Groove**: Subtly bounces her ahoge/ears to your typing cadence and sways/drops `♪` notes to Windows system audio beats.
+  - **Glowing Star / Laser Dot Toy Mode**: Spawns a 100% click-through glowing four-pointed star (Hakimi) or red laser dot (Black Cat) beside your cursor; your cat locks onto it across the entire screen and pounces whenever you click.
+- **Gentle Productivity & Companionship**
+  - **25-Minute Focus Companion**: Puts on round glasses and sits quietly beside you (15 / 25 / 45 / 1 min presets). Zero distraction while working — hover to reveal a sleek translucent `MM:SS` countdown pill. Finishes with a synthesized in-memory music-box chime, wave animation, and bonus dried fish snacks.
+  - **Token Dried Fish & Companion Ledger**: Earn snacks daily and by completing focus sessions; feed your cat anytime, track local stats in `config.json`, and level up affinity (`Lv.1`–`Lv.5`) to unlock affectionate lines.
+  - **Hourly Greetings, Hydration & Laptop Battery Alerts**: Time-of-day greetings on the hour, optional 45-minute water reminders, and native Windows low-battery alerts (`≤ 20%` / `≤ 10%` & plugged-in celebration).
+  - **Ambient Micro-Murmur Bank**: Soft, tiny frosted thought-bubbles (`• ◦`) with 2–7 character whispers that occasionally appear without distracting you — checking in when you stare at the screen thinking, humming along to music, sighing while daydreaming, or murmuring in her sleep.
+- **Magnetic Snapping & Standalone `.exe` Packaging**
+  - Automatically snaps flush to the Windows taskbar or any visible non-fullscreen window top edge, with an optional **"Follow Active Browser Edge"** mode.
+  - Includes a pruned PyInstaller spec ([desk_cat.spec](desk_cat.spec)) and one-click [build_exe.bat](build_exe.bat) to package a self-contained portable folder for Windows machines without Python.
+
+---
+
+## 🔒 Privacy & Lightweight Design
+
+- **Zero keystroke logging**: Typing rhythm counts anonymous key-press edges only — it never installs global keyboard hooks and never inspects or stores which keys you pressed.
+- **Zero audio recording**: System audio groove reads only the scalar output peak level (`0.0`–`1.0`) via Windows Core Audio `IAudioMeterInformation`.
+- **100% offline & local**: Zero network calls, zero telemetry; preferences and companion stats stay in a local `config.json`.
+- **Minimal dependencies**: Pure Python 3 + `PyQt5` + standard library (`ctypes`, `wave`, `winsound`). Adaptive frame rate (~22 FPS idle, 30 FPS interactive).
+
+---
+
+## 🚀 Quick Start
+
+### Requirements
 - Windows 10 / 11
-- Python 3 + `PyQt5`（无需安装其他音频或 Win32 第三方依赖）
+- Python 3 + `PyQt5`
 
-### 启动方式
-1. **日常无黑框启动（推荐）**：直接双击 **`启动小猫.vbs`**，小猫会安静趴到任务栏右上方，并在右下角系统托盘生成对应皮肤的小头像图标。
-2. **命令行 / 调试启动**：双击 **`run.bat`**，或在项目目录下运行：
-   ```bash
-   python main.py
-   ```
+```bash
+pip install PyQt5
+```
 
-### 打包成独立 `.exe`（发给没装 Python 的朋友）
-直接双击 **`build_exe.bat`**（若尚未安装 PyInstaller 会自动安装一次），打包完成后会生成 `dist/桌角小猫/桌角小猫.exe`，把整个 `dist/桌角小猫` 文件夹打包压缩发给朋友即可双击即玩（配置 `config.json` 会自动保存在 `.exe` 同级目录）。
+### Run from Source
+- **Silent launch (no console window, recommended)**: Double-click **`启动小猫.vbs`**.
+- **Terminal / debug launch**: Double-click **`run.bat`**, or run:
+  ```bash
+  python main.py
+  ```
 
-### 设置开机自启（可选）
-1. 右键 **`启动小猫.vbs`** → **创建快捷方式**。
-2. 按 `Win + R` 打开运行框，输入 `shell:startup` 回车打开 Windows 启动文件夹。
-3. 把刚才创建的快捷方式拖进去，以后开机就会自动召唤小猫趴好啦。
+### Build a Standalone Portable `.exe`
+Double-click **`build_exe.bat`** (or run `python build_exe.py`). If PyInstaller isn't installed yet, the script installs it automatically and builds a pruned portable folder at:
+
+```text
+dist/桌角小猫/桌角小猫.exe
+```
+
+Zip and share the entire `dist/桌角小猫/` folder — it runs directly on Windows without installing Python, and stores `config.json` right next to the `.exe`.
+
+### Optional: Launch on Windows Startup
+1. Right-click **`启动小猫.vbs`** (or `桌角小猫.exe`) → **Create shortcut**.
+2. Press `Win + R`, enter `shell:startup`, and press Enter.
+3. Drag the shortcut into the Startup folder.
 
 ---
 
-## 🎮 互动玩法
+## 🎮 Interactions
 
-| 操作 | 小猫反应 |
+| Action | Cat Reaction |
 | :--- | :--- |
-| **日常活跃 / 放歌 / 敲键盘** | 只要有键鼠操作（45 秒内）或后台正在播放声音，炫彩哈基米会**双手托着下巴**醒着陪你（目光轻柔跟随、自然眨眼、长发飘动、听歌打字跟着律动）；小黑猫也会精神地坐着陪你 |
-| **完全安静且无输入（>45 秒）** | 当**既无声音播放、又无键鼠 IO 输入**超过 45 秒后，小猫才会乖乖趴下闭眼睡觉、飘起 `z` 气泡并偶发抖耳朵/伸懒腰；一动键鼠或放歌立刻重新醒来！ |
-| **鼠标路过头顶附近** | 哈基米会放下小手变成**双手平放趴边沿**探头好奇盯着鼠标（瞳孔实时跟随、自然眨眼），鼠标移开后又乖乖托回下巴 |
-| **左键轻点脑袋** | 害羞微弹并冒出小爱心；**连续点击几下**进入满血呼噜状态（眯眼 `^ ^`、飞机耳、脸红、轻微呼噜抖动与满头爱心/音符） |
-| **短时间内狂戳 8 下+** | 触发专属**炸毛哈气彩蛋**（切换露小虎牙炸毛立绘、冒出 `💢`、哈气警告气泡）；停顿约 0.7 秒后**轻点一下哄它**即可立刻原谅并呼噜！ |
-| **平时敲键盘写代码** | 跟着你的打字节奏微微弹呆毛、抖耳朵陪写；持续高能连打偶尔会冒出一句暖心小夸夸（零按键内容记录） |
-| **后台放歌 / 看视频** | 自动感知 Windows 系统音频节拍，小猫会跟着节奏左右轻摇、晃耳朵、摇尾巴并偶尔飘出 `♪` 音符，停播后自动安静睡回 |
-| **左键按住拖动** | 拎起小猫放到桌面任意位置；靠近**任务栏上沿**或**任意非全屏窗口上沿**松手会自动“啪嗒”磁吸趴稳 |
-| **悬停查看专注进度** | 开启专注陪写期间，把鼠标移到小猫身上会浮现简洁的 `专注中 MM:SS` 半透明小胶囊（移开即隐藏） |
-| **单击托盘图标** | 隐藏状态下可立刻唤出小猫，可见状态下可置顶并轻摸它一下 |
+| **Active PC / Audio Playing** | Hakimi stays awake propping her chin on both hands (gentle gaze, natural blinks, flowing hair, typing & music groove); Black Cat sits alertly beside you |
+| **Silent & No Input (> 45s)** | Gently lies down to sleep (`Zzz`), with occasional ear twitches and stretches; wakes right back up on any mouse/keyboard input or audio |
+| **Hover Near Head** | Hakimi leans forward with both hands flat on the window edge, curiously tracking your cursor |
+| **Left-Click Head** | Shy bounce + heart particle; 2–3 quick clicks trigger full blissful purring (`^ ^` eyes, airplane ears, blush, hearts & notes) |
+| **Rapid-Poke 8+ Times** | Triggers puffed-up **Hiss** easter egg (`💢`); pause ~0.7s and give one gentle pat (or feed a fish snack) to forgive & purr |
+| **Drag & Drop** | Pick up your cat and place anywhere; release near the taskbar or any visible window's top edge to magnetically snap flush |
+| **Hover During Focus** | Displays a compact translucent `专注中 MM:SS` countdown pill (hidden automatically when cursor leaves) |
+| **Click System Tray Icon** | Restores a hidden cat immediately, or raises her to the front with a gentle head pat |
 
 ---
 
-## ⚙️ 右键 / 系统托盘菜单说明
+## ⚙️ Right-Click / System Tray Menu
 
-在小猫本体或右下角系统托盘图标上**点击右键**即可打开完整菜单：
+Right-click the cat or her system tray icon to access all controls:
 
-- **👓 开启 25 分钟专注陪写**：进入 25 分钟专注模式（期间菜单会显示实时剩余时间，点击可提前结束）；下方 **「⏱ 更多专注时长」** 还内置了 `15 分钟轻专注`、`45 分钟深度专注` 与 `1 分钟体验测试`。
-- **🐾 让小猫伸个懒腰**：主动触发一次伸懒腰动画（专注模式下暂不打扰）。
-- **✦ 发光四芒星 / 🔴 激光红点逗猫模式**：开启后鼠标旁跟随一个全穿透发光光点，小猫全屏盯点、雷达抖耳、点击鼠标即刻扑跳（专注模式开启时会自动收起）。
-- **🐟 投喂 Token 小鱼干**：投喂一条小鱼干，小猫会开心呼噜并飘起小鱼干与爱心粒子（若正在炸毛哈气，投喂零食也会立刻被收买消气！）；首次启动自带 3 条欢迎小鱼干，每日新一天打卡 +2 条，完成专注陪写也会自动奖励。
-- **📊 陪伴小账本**：展开即可查看当前好感度称号（Lv.1～Lv.5）、小鱼干库存与投喂次数、今日/累计专注时长及累计摸头次数，全存本地 `config.json`。
-- **🎨 切换猫猫皮肤**：在 `✦ 炫彩哈基米（Gemini娘）` 与 `🐈 打盹小黑猫` 之间实时切换，托盘图标也会同步更新。
-- **📐 尺寸大小**：提供 `小巧 (0.85x)`、`标准 (1.0x)`、`大号 (1.25x)` 三档高分缩放，适配不同分辨率与 DPI 屏幕。
-- **🧲 停靠与吸附**：
-  - **回到任务栏右下角**：一键回到默认舒适角落。
-  - **自动跟随浏览器上沿**（默认关闭）：开启后会自动平滑滑到当前活动浏览器（Chrome / Edge / Firefox / Brave / Arc / Vivaldi / Opera 等）窗口上沿趴着；若浏览器最大化、全屏或最小化，会自动退回任务栏不遮挡标签页。手动拖动小猫时会自动暂停跟随，尊重你的摆放。
-- **⌨️ 打字陪写律动**：开启/关闭键盘打字节奏陪伴（仅统计敲击次数，绝不读取按键内容）。
-- **🎵 听歌跟随摇摆**：开启/关闭系统音频节拍律动与飘音符。
-- **🕰️ 温柔提醒设置**：
-  - **整点温柔报时**（默认开启）：每个整点轻柔叮咚并按时段问候。
-  - **每 45 分钟喝水提醒**（默认关闭）：按需开启，每 45 分钟提醒喝水与放松眼睛。
-  - **⚡ 笔记本低电量提醒 (≤20%)**（默认开启）：未插电掉到 20% / 10% 时提醒插电，插电后开心回应（台式机无电池自动静默）。
-  - **💬 随机发呆碎碎念**（默认开启）：平时偶尔以轻盈的小云朵思考气泡冒出一句 2～7 字极短碎碎念（盯屏思考时轻问「还在想呀？」，听歌、发呆、伸懒腰、打盹说梦话和不同时段都有专属台词，配轻微抖耳/眨眼小动作）。
-  - **试听/预览**：内置「偷听一句小猫碎碎念」「试听一次当前时段报时」和「预览一次低电量急急猫提醒」。
-- **🔔 到点轻柔提示音**：控制专注结束、整点报时与喝水提醒的八音盒提示音开关（开启时会自动试听一次）。
-- **📌 始终置顶**：控制小猫是否保持在其他窗口最上层。
-- **👁 暂时隐藏 / 唤出小猫**：临时收起挂件（托盘图标保留，随时可唤回）。
-- **👋 退出挂件**：保存当前偏好设置并干净退出程序。
+- **Focus Companion**: Start a `25 min` session (or `15 min` / `45 min` / `1 min` test under More Durations).
+- **Stretch Now**: Trigger an on-demand stretch animation.
+- **Toy Mode**: Toggle the click-through glowing star / red laser dot cursor toy.
+- **Feed Token Dried Fish**: Feed a snack to boost mood, soothe hissing, and raise affinity.
+- **Companion Ledger**: View affinity tier (`Lv.1`–`Lv.5`), snack count, today/total focus time, and total head pats.
+- **Switch Skin & Size**: Switch between Hakimi and Black Cat; scale between `0.85x`, `1.0x`, and `1.25x`.
+- **Docking & Snapping**: Return to taskbar corner or toggle **Follow Active Browser Edge** (automatically retreats to taskbar when the browser is maximized/fullscreen so tabs are never blocked).
+- **Rhythm & Gentle Reminders**: Toggle typing rhythm, music groove, hourly greetings, 45-min hydration reminders, laptop low-battery alerts (`≤ 20%`), ambient micro-murmurs, sound chimes, and Always on Top — with built-in preview triggers.
 
 ---
 
-## 📁 目录结构
+## 📁 Project Structure
 
 ```text
 desk-cat/
-├── main.py             # 主程序：透明无边框窗口、键鼠交互、托盘菜单、八音盒提示音
-├── cat_state.py        # 状态机、随机微动作、摸头连击、自然眨眼与专注计时器
-├── cat_renderer.py     # 手绘精灵渲染器：Live2D 眼耳分层合成、跨态淡入淡出与粒子气泡
-├── window_snap.py      # Windows 任务栏 & Win32 窗口/浏览器边沿吸附辅助
-├── sensors.py          # 纯标准库 ctypes 轻量传感器：匿名打字节奏 & 系统音频峰值节拍
+├── main.py             # Entry point: frameless translucent widget, interactions, tray & chimes
+├── cat_state.py        # State machine, ambient murmur bank, spring physics, petting & focus timer
+├── cat_renderer.py     # Layered Live2D sprite renderer, flowing hair deformer, particles & bubbles
+├── window_snap.py      # Zero-dep Win32 taskbar & active browser window-edge magnetic snapping
+├── sensors.py          # Zero-dep ctypes sensors: I/O idle, anonymous typing, Core Audio peak & battery
+├── win_tray.py         # Native Win32 Shell_NotifyIconW fallback tray helper
+├── desk_cat.spec       # Pruned PyInstaller standalone build spec
+├── build_exe.py        # One-click standalone EXE builder with NTFS integrity check
+├── build_exe.bat       # Pure-ASCII Windows batch launcher for build_exe.py
 ├── assets/
-│   ├── hakimi/         # 炫彩哈基米 7 态高清透明立绘 + rig/ 眼耳呆毛长发拆件
-│   └── black_cat/      # 打盹小黑猫 7 态高清透明立绘 + rig/ 眼耳尾巴拆件
-├── 启动小猫.vbs        # 双击无黑框启动脚本
-├── run.bat             # 带控制台调试启动脚本
-├── config.json         # 自动生成的本地偏好配置（皮肤、尺寸、位置、开关等）
-└── README.md           # 本使用手册
+│   ├── app_icon.ico        # Multi-size Hakimi app & tray icon
+│   ├── black_cat_icon.ico  # Multi-size Black Cat tray icon
+│   ├── hakimi/             # 8 high-DPI sprites + rig/ layered eye, ear, ahoge & flowing hair parts
+│   └── black_cat/          # 7 high-DPI sprites + rig/ layered eye, ear & tail parts
+├── 启动小猫.vbs        # Silent Windows launcher (pythonw)
+├── run.bat             # Debug console launcher
+├── README.md           # English documentation (this file)
+└── README_ZH.md        # Chinese user manual
 ```
 
 ---
 
-## ❓ 常见问题
+## ❓ FAQ
 
-1. **如何彻底重启或关闭小猫？**  
-   右键小猫本体或右下角系统托盘的小猫图标，选择 **「👋 退出挂件」** 即可干净退出；重新双击 `启动小猫.vbs` 即可启动。
-2. **双击 `启动小猫.vbs` 没有弹出小猫怎么办？**  
-   请先双击 `run.bat` 查看命令行是否有报错提示；如果本机 Python 路径不是 `D:\anaconda3\pythonw.exe`，确保系统 `PATH` 中包含安装了 `PyQt5` 的 `pythonw.exe`，或在 `启动小猫.vbs` 里改成你自己的 `pythonw.exe` 路径即可。
-3. **想把小猫恢复到默认位置和默认设置？**  
-   退出挂件后删除目录下的 `config.json` 文件，再重新启动即可恢复初始状态。
-4. **开了「自动跟随浏览器上沿」，为什么浏览器最大化时它待在任务栏？**  
-   浏览器最大化时窗口顶边紧贴屏幕最上方，强行趴在上面会导致小猫脑袋被屏幕顶边裁切或遮挡标签栏，因此程序做了自动防裁切保护——浏览器处于非最大化窗口时才会趴到窗口上沿，最大化或全屏看视频时则乖乖退回任务栏陪伴。
+1. **Where is the system tray icon on Windows 11?**  
+   Windows 11 places newly launched executables inside the bottom-right **`^` (Show hidden icons)** overflow flyout by default — open `^` and drag the cat icon onto the taskbar to keep it pinned.
+2. **Tray icon missing when running `.exe` inside a sandboxed folder?**  
+   If the parent directory carries an inherited NTFS `Low Mandatory Level` label, Windows launches the `.exe` in Low Integrity mode and UIPI blocks tray registration. **Copy** (do not same-drive move) the `dist/桌角小猫` folder to your Desktop or another normal directory and launch it there.
+3. **How do I reset position & preferences?**  
+   Exit Desk Cat from the right-click menu, delete `config.json`, and relaunch.
