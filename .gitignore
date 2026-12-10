@@ -6,6 +6,10 @@ __pycache__/
 # User runtime preferences
 config.json
 
+# PyInstaller build artifacts
+build/
+dist/
+
 # OS / Editor
 .DS_Store
 Thumbs.db
