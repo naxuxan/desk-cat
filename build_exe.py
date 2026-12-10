@@ -53,6 +53,22 @@ def main() -> int:
     if OUT_EXE.exists():
         size_mb = OUT_EXE.stat().st_size / (1024 * 1024)
         print(f"主程序：{OUT_EXE} ({size_mb:.1f} MB)")
+        # Detect inherited Low Mandatory Integrity Level (e.g. from sandboxed workspace folders)
+        try:
+            chk = subprocess.run(
+                ["icacls", str(OUT_EXE)],
+                capture_output=True,
+                text=True,
+                errors="replace",
+            )
+            if "Low Mandatory Level" in (chk.stdout or ""):
+                print(
+                    "\n[注意] 检测到当前工作目录带有 Windows 'Low Mandatory Level'（低完整性标签），\n"
+                    "       直接在此目录双击 .exe 会被系统以低权限沙箱运行，导致托盘图标被 UIPI 拦截！\n"
+                    "       解决办法：把整个 dist\\桌角小猫 文件夹【复制】（不要剪切）到桌面或其他普通目录再双击运行即可。"
+                )
+        except Exception:
+            pass
     print(f"输出目录：{ROOT / 'dist' / '桌角小猫'}")
     print('可直接把整个 "dist\\桌角小猫" 文件夹压缩发给朋友，双击 桌角小猫.exe 免 Python 运行！\n')
     return 0
