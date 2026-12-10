@@ -20,10 +20,12 @@ from PyQt5.QtGui import (
     QColor,
     QCursor,
     QIcon,
+    QLinearGradient,
     QPainter,
     QPainterPath,
     QPen,
     QPixmap,
+    QRadialGradient,
 )
 from PyQt5.QtWidgets import (
     QAction,
@@ -37,6 +39,8 @@ from PyQt5.QtWidgets import (
 from cat_renderer import BASE_HEIGHT, BASE_WIDTH, HEAD_CENTER, PERCH_Y, CatRenderer
 from cat_state import CatBrain
 from sensors import (
+    BatteryMonitor,
+    LeftClickEdgeSensor,
     SystemAudioPeakSensor,
     TypingRhythmSensor,
     get_system_io_idle_seconds,
@@ -47,7 +51,11 @@ from window_snap import (
     snap_position_on_release,
 )
 
-APP_DIR = Path(__file__).resolve().parent
+# PyInstaller-safe writable app directory (beside .exe when frozen, else beside main.py)
+if getattr(sys, "frozen", False):
+    APP_DIR = Path(sys.executable).resolve().parent
+else:
+    APP_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = APP_DIR / "config.json"
 
 
@@ -204,6 +212,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "music_groove": True,
     "hourly_chime": True,
     "water_reminder": False,
+    "battery_alert": True,
     "pos_x": None,
     "pos_y": None,
     "stats": dict(DEFAULT_STATS),
@@ -259,6 +268,136 @@ def save_config(cfg: Dict[str, Any]) -> None:
 
 
 # ----------------------------------------------------------------------
+# Click-Through Glowing Laser Dot / Four-Pointed Star Toy Overlay
+# ----------------------------------------------------------------------
+class ToyDotOverlay(QWidget):
+    """Tiny click-through glowing toy dot that follows the cursor without blocking clicks."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.skin: str = "hakimi"
+        self._phase: float = 0.0
+        self._pulse: float = 0.0
+        self._fx: float = 0.0
+        self._fy: float = 0.0
+        self._inited: bool = False
+
+        self.setWindowFlags(
+            Qt.FramelessWindowHint
+            | Qt.WindowStaysOnTopHint
+            | Qt.Tool
+            | Qt.WindowTransparentForInput
+        )
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setFixedSize(56, 56)
+
+    def trigger_pulse(self) -> None:
+        self._pulse = 1.0
+
+    def step(self, dt: float, skin: str) -> None:
+        self.skin = skin
+        self._phase += dt
+        self._pulse = max(0.0, self._pulse - dt * 4.0)
+
+        gpos = QCursor.pos()
+        # Slightly offset bottom-right of cursor tip so it never covers text under the arrow
+        tx = float(gpos.x() + 14 - self.width() // 2)
+        ty = float(gpos.y() + 14 - self.height() // 2)
+        if not self._inited:
+            self._fx, self._fy = tx, ty
+            self._inited = True
+        else:
+            # Smooth playful laser-pointer follow lag
+            s = min(1.0, dt * 18.0)
+            self._fx += (tx - self._fx) * s
+            self._fy += (ty - self._fy) * s
+
+        self.move(int(round(self._fx)), int(round(self._fy)))
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        cx, cy = self.width() * 0.5, self.height() * 0.5
+        breathe = 1.0 + math.sin(self._phase * 6.5) * 0.12 + self._pulse * 0.35
+
+        if self.skin == "hakimi":
+            # Glowing holographic 4-pointed star toy (✦)!
+            aura = QRadialGradient(cx, cy, 24.0 * breathe)
+            aura.setColorAt(0.0, QColor(180, 232, 255, 195))
+            aura.setColorAt(0.45, QColor(196, 162, 255, 110))
+            aura.setColorAt(1.0, QColor(255, 196, 245, 0))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QBrush(aura))
+            p.drawEllipse(QPointF(cx, cy), 24.0 * breathe, 24.0 * breathe)
+
+            # Click ripple ring
+            if self._pulse > 0.02:
+                rr = 10.0 + (1.0 - self._pulse) * 16.0
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(QColor(255, 236, 165, int(self._pulse * 220)), 2.0))
+                p.drawEllipse(QPointF(cx, cy), rr, rr)
+
+            p.save()
+            p.translate(cx, cy)
+            p.rotate(math.sin(self._phase * 2.6) * 18.0)
+            outer_r = 12.0 * breathe
+            inner_r = 4.0 * breathe
+            star = QPainterPath()
+            pts = [
+                (0.0, -outer_r),
+                (inner_r, -inner_r),
+                (outer_r * 0.92, 0.0),
+                (inner_r, inner_r),
+                (0.0, outer_r),
+                (-inner_r, inner_r),
+                (-outer_r * 0.92, 0.0),
+                (-inner_r, -inner_r),
+            ]
+            star.moveTo(*pts[0])
+            for x, y in pts[1:]:
+                star.lineTo(x, y)
+            star.closeSubpath()
+
+            sgrad = QLinearGradient(-outer_r, -outer_r, outer_r, outer_r)
+            sgrad.setColorAt(0.0, QColor("#A6F0FF"))
+            sgrad.setColorAt(0.45, QColor("#CDB8FF"))
+            sgrad.setColorAt(0.8, QColor("#FFB4F0"))
+            sgrad.setColorAt(1.0, QColor("#FFF4B8"))
+            p.setBrush(QBrush(sgrad))
+            p.setPen(QPen(QColor("#5C4C8A"), 1.4))
+            p.drawPath(star)
+
+            p.setPen(Qt.NoPen)
+            p.setBrush(QBrush(QColor(255, 255, 255, 245)))
+            p.drawEllipse(QPointF(0.0, 0.0), 2.5, 2.5)
+            p.restore()
+        else:
+            # Crisp glowing crimson laser-pointer dot!
+            bloom = QRadialGradient(cx, cy, 20.0 * breathe)
+            bloom.setColorAt(0.0, QColor(255, 60, 80, 235))
+            bloom.setColorAt(0.45, QColor(255, 30, 55, 130))
+            bloom.setColorAt(1.0, QColor(255, 20, 45, 0))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QBrush(bloom))
+            p.drawEllipse(QPointF(cx, cy), 20.0 * breathe, 20.0 * breathe)
+
+            if self._pulse > 0.02:
+                rr = 8.0 + (1.0 - self._pulse) * 16.0
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(QColor(255, 110, 125, int(self._pulse * 220)), 2.0))
+                p.drawEllipse(QPointF(cx, cy), rr, rr)
+
+            p.setBrush(QBrush(QColor("#FF2A42")))
+            p.drawEllipse(QPointF(cx, cy), 5.8 * breathe, 5.8 * breathe)
+            p.setBrush(QBrush(QColor("#FFF2F4")))
+            p.drawEllipse(QPointF(cx, cy), 2.6 * breathe, 2.6 * breathe)
+        p.end()
+
+
+# ----------------------------------------------------------------------
 # Main Translucent Desktop Cat Widget
 # ----------------------------------------------------------------------
 class DeskCatWidget(QWidget):
@@ -277,12 +416,16 @@ class DeskCatWidget(QWidget):
         self.music_groove: bool = bool(self.cfg.get("music_groove", True))
         self.hourly_chime: bool = bool(self.cfg.get("hourly_chime", True))
         self.water_reminder: bool = bool(self.cfg.get("water_reminder", False))
+        self.battery_alert: bool = bool(self.cfg.get("battery_alert", True))
         self.stats: Dict[str, Any] = dict(self.cfg.get("stats") or DEFAULT_STATS)
 
         self.brain = CatBrain(skin=self.skin)
         self.renderer = CatRenderer()
         self.typing_sensor = TypingRhythmSensor()
         self.audio_sensor = SystemAudioPeakSensor()
+        self.battery_monitor = BatteryMonitor()
+        self.click_sensor = LeftClickEdgeSensor()
+        self.toy_overlay = ToyDotOverlay()
 
         # Hourly chime & 45-min hydration timers
         now_dt = datetime.now()
@@ -414,6 +557,7 @@ class DeskCatWidget(QWidget):
                 "music_groove": self.music_groove,
                 "hourly_chime": self.hourly_chime,
                 "water_reminder": self.water_reminder,
+                "battery_alert": self.battery_alert,
                 "pos_x": self.x(),
                 "pos_y": self.y(),
                 "stats": dict(self.stats),
@@ -492,6 +636,15 @@ class DeskCatWidget(QWidget):
         act_stretch.setEnabled(not self.brain.focus_active)
         act_stretch.triggered.connect(self.brain.trigger_stretch)
         menu.addAction(act_stretch)
+
+        toy_label = (
+            "✦ 发光四芒星逗猫模式" if self.skin == "hakimi" else "🔴 激光红点逗猫模式"
+        )
+        act_toy = QAction(toy_label, menu, checkable=True)
+        act_toy.setChecked(self.brain.toy_mode)
+        act_toy.setEnabled(not self.brain.focus_active)
+        act_toy.triggered.connect(self._toggle_toy_mode)
+        menu.addAction(act_toy)
 
         # Token dried fish feeding & lightweight companion stats ledger
         fish_n = int(self.stats.get("fish_count", 0))
@@ -574,9 +727,20 @@ class DeskCatWidget(QWidget):
         act_water.triggered.connect(self._toggle_water_reminder)
         remind_menu.addAction(act_water)
 
+        act_bat = QAction("⚡ 笔记本低电量提醒 (≤20%)", remind_menu, checkable=True)
+        act_bat.setChecked(self.battery_alert)
+        act_bat.triggered.connect(self._toggle_battery_alert)
+        remind_menu.addAction(act_bat)
+
+        remind_menu.addSeparator()
+
         act_test_hr = QAction("试听一次当前时段报时", remind_menu)
         act_test_hr.triggered.connect(self._test_hourly_chime)
         remind_menu.addAction(act_test_hr)
+
+        act_test_bat = QAction("预览一次低电量急急猫提醒", remind_menu)
+        act_test_bat.triggered.connect(self._test_battery_alert)
+        remind_menu.addAction(act_test_bat)
 
         act_sound = QAction("🔔 到点轻柔提示音", menu, checkable=True)
         act_sound.setChecked(self.sound_enabled)
@@ -604,6 +768,7 @@ class DeskCatWidget(QWidget):
     # Menu Action Handlers
     # ------------------------------------------------------------------
     def _start_focus(self, minutes: float) -> None:
+        self.toy_overlay.hide()
         self.brain.start_focus(minutes)
         self._rebuild_tray_menu()
 
@@ -671,6 +836,32 @@ class DeskCatWidget(QWidget):
         )
         self._rebuild_tray_menu()
 
+    def _toggle_toy_mode(self, checked: bool) -> None:
+        self.brain.set_toy_mode(checked)
+        if checked:
+            self.toy_overlay._inited = False
+            self.toy_overlay.step(0.016, self.skin)
+            self.toy_overlay.show()
+        else:
+            self.toy_overlay.hide()
+        self._rebuild_tray_menu()
+
+    def _toggle_battery_alert(self, checked: bool) -> None:
+        self.battery_alert = checked
+        self._persist_state()
+        self.brain.show_bubble(
+            "开启低电量急急猫提醒啦，掉到 20% 以下我会立刻喊你插电喵⚡"
+            if checked
+            else "已关闭低电量提醒～",
+            3.0,
+        )
+        self._rebuild_tray_menu()
+
+    def _test_battery_alert(self) -> None:
+        self.brain.on_low_battery(18, critical=False)
+        if self.sound_enabled:
+            play_soft_ding()
+
     def _test_hourly_chime(self) -> None:
         self.brain.on_hourly_chime(datetime.now().hour)
         if self.sound_enabled:
@@ -712,6 +903,9 @@ class DeskCatWidget(QWidget):
 
     def _toggle_visible(self) -> None:
         if self.isVisible():
+            self.toy_overlay.hide()
+            if self.brain.toy_mode:
+                self.brain.set_toy_mode(False)
             self.hide()
         else:
             self.show()
@@ -720,6 +914,7 @@ class DeskCatWidget(QWidget):
 
     def _quit_app(self) -> None:
         self._persist_state()
+        self.toy_overlay.hide()
         self.audio_sensor.close()
         self.tray.hide()
         QApplication.quit()
@@ -859,6 +1054,15 @@ class DeskCatWidget(QWidget):
         else:
             self.brain.on_audio_sample(0.0, False, False)
 
+        # Toy mode click-through glowing star / laser dot update & click pounce!
+        if self.brain.toy_mode and self.isVisible():
+            self.toy_overlay.step(dt, self.skin)
+            if self.click_sensor.poll_clicked():
+                self.toy_overlay.trigger_pulse()
+                self.brain.on_toy_click()
+        elif self.toy_overlay.isVisible():
+            self.toy_overlay.hide()
+
         # Advance simulation
         self.brain.update(dt)
 
@@ -917,6 +1121,21 @@ class DeskCatWidget(QWidget):
             if self._water_elapsed_sec >= 45 * 60:
                 self._water_elapsed_sec = 0.0
                 self.brain.on_water_reminder()
+                if self.sound_enabled:
+                    play_soft_ding()
+
+        if self.battery_alert:
+            ev, pct = self.battery_monitor.poll_event()
+            if ev == "low_20":
+                self.brain.on_low_battery(pct, critical=False)
+                if self.sound_enabled:
+                    play_soft_ding()
+            elif ev == "low_10":
+                self.brain.on_low_battery(pct, critical=True)
+                if self.sound_enabled:
+                    play_gentle_chime()
+            elif ev == "plugged_in":
+                self.brain.on_battery_plugged_in()
                 if self.sound_enabled:
                     play_soft_ding()
 

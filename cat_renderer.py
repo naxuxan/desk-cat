@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -34,7 +35,13 @@ from PyQt5.QtGui import (
 
 from cat_state import AnimPose, CatState, Particle
 
-ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+def _resolve_assets_dir() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS) / "assets"
+    return Path(__file__).resolve().parent / "assets"
+
+
+ASSETS_DIR = _resolve_assets_dir()
 
 # Logical widget coordinate space (scaled by user_scale)
 BASE_WIDTH = 240.0
@@ -323,8 +330,12 @@ class CatRenderer:
             rot_deg = math.sin(pose.time * 5.2) * 3.6
             dy = -abs(math.sin(pose.time * 5.2)) * 2.4
 
-        # Subtle additive overlays: typing rhythm bounce + BGM music groove sway!
+        # Subtle additive overlays: typing rhythm bounce + BGM music groove sway + toy pounce hop!
         if not is_dragging and state != CatState.HISS:
+            if pose.toy_pounce > 0.02:
+                dy -= math.sin(pose.toy_pounce * math.pi) * 8.5
+                sy += pose.toy_pounce * 0.055
+                sx -= pose.toy_pounce * 0.028
             if pose.typing_bounce > 0.02:
                 sy += pose.typing_bounce * 0.022
                 sx -= pose.typing_bounce * 0.010

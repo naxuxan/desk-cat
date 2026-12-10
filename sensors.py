@@ -274,3 +274,93 @@ class SystemAudioPeakSensor:
 
     def close(self) -> None:
         self._release_meter()
+
+
+# ----------------------------------------------------------------------
+# Windows Laptop Battery Monitor (Pure ctypes kernel32.GetSystemPowerStatus)
+# ----------------------------------------------------------------------
+class _SYSTEM_POWER_STATUS(ctypes.Structure):
+    _fields_ = [
+        ("ACLineStatus", ctypes.c_ubyte),
+        ("BatteryFlag", ctypes.c_ubyte),
+        ("BatteryLifePercent", ctypes.c_ubyte),
+        ("SystemStatusFlag", ctypes.c_ubyte),
+        ("BatteryLifeTime", ctypes.c_ulong),
+        ("BatteryFullLifeTime", ctypes.c_ulong),
+    ]
+
+
+class BatteryMonitor:
+    """Monitors Windows laptop battery state and emits low-battery / plugged-in events."""
+
+    def __init__(self) -> None:
+        self._warned_20: bool = False
+        self._warned_10: bool = False
+        self._was_warned: bool = False
+
+    @staticmethod
+    def read_status() -> Tuple[bool, bool, int]:
+        """Return (has_battery, is_plugged_in, percent_0_to_100)."""
+        try:
+            st = _SYSTEM_POWER_STATUS()
+            if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(st)):
+                return False, True, 100
+            # BatteryFlag 128 = no system battery; 255 = unknown
+            if st.BatteryFlag == 128 or st.BatteryLifePercent == 255:
+                return False, True, 100
+            is_plugged = st.ACLineStatus == 1
+            pct = max(0, min(100, int(st.BatteryLifePercent)))
+            return True, is_plugged, pct
+        except Exception:
+            return False, True, 100
+
+    def poll_event(self) -> Tuple[str, int]:
+        """Poll battery state and return (event_name, percent).
+
+        event_name is one of: "", "low_20", "low_10", "plugged_in".
+        """
+        has_bat, plugged, pct = self.read_status()
+        if not has_bat:
+            return "", 100
+
+        if plugged:
+            ev = "plugged_in" if self._was_warned else ""
+            self._warned_20 = False
+            self._warned_10 = False
+            self._was_warned = False
+            return ev, pct
+
+        if pct <= 10 and not self._warned_10:
+            self._warned_10 = True
+            self._warned_20 = True
+            self._was_warned = True
+            return "low_10", pct
+
+        if pct <= 20 and not self._warned_20:
+            self._warned_20 = True
+            self._was_warned = True
+            return "low_20", pct
+
+        if pct > 25:
+            self._warned_20 = False
+            self._warned_10 = False
+            self._was_warned = False
+
+        return "", pct
+
+
+class LeftClickEdgeSensor:
+    """Lightweight global left-button click edge detector used only in Toy Mode."""
+
+    def __init__(self) -> None:
+        self._was_down: bool = False
+
+    def poll_clicked(self) -> bool:
+        try:
+            is_down = bool(_user32.GetAsyncKeyState(0x01) & 0x8000)
+            clicked = is_down and not self._was_down
+            self._was_down = is_down
+            return clicked
+        except Exception:
+            return False
+
